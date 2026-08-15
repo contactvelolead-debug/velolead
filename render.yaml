@@ -2,145 +2,71 @@
 # One WEB service (Next.js) + one BACKGROUND WORKER (lead pipeline). Both share the
 # Supabase Postgres DB (the pg-boss queue lives in Postgres — no Redis needed).
 #
-# DEPLOY: push this repo to GitHub → Render Dashboard → New → Blueprint → pick the
-# repo. Render reads this file and creates both services. Then fill the env values
-# (the "Environment" tab of the "velolead-env" group).
+# DEPLOY: Render Dashboard → New → Blueprint → pick this repo. Render creates both
+# services and PROMPTS for every `sync: false` variable during creation.
+#
+# ── Why secrets are NOT in the env group ─────────────────────────────────────
+# Render's spec: "You can't apply `sync: false` to environment variables defined in
+# an environment group. If you do this, Render IGNORES the environment variable."
+# An earlier version of this file put every secret in the group with sync:false —
+# Render flagged the Blueprint and would have silently dropped all of them.
+#
+# So: the GROUP holds only literal, non-secret values shared by both services.
+# Secrets are declared on the WEB service with `sync: false` (Render asks for them),
+# and the WORKER pulls the same values with `fromService` — so each secret is typed
+# ONCE, not twice, and the two services can never drift apart.
 #
 # ⚠️ BEFORE THE FIRST BOOT — the app REFUSES to start in production unless these are set:
-#   • TOKEN_ENCRYPTION_KEY — 64 hex chars, NOT all-zeros. Generate:
+#   • TOKEN_ENCRYPTION_KEY — exactly 64 hex chars, NOT all-zeros. Generate:
 #       node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-#   • REPORT_SECRET — a long random string (NOT the dev default). Same generator.
-#   • DATABASE_URL — use the Supabase CONNECTION POOLER url (Supabase → Connect →
-#       "Connection pooling"), NOT the IPv6 direct db.xxx.supabase.co host.
-#   • NEXT_PUBLIC_APP_URL — your live web URL, e.g. https://velolead-web.onrender.com
+#   • REPORT_SECRET — a long random string (same generator).
+#   • NEXT_PUBLIC_APP_URL — your live https:// URL. localhost refuses to boot,
+#       because every intake/webhook/report link handed to a CUSTOMER is built from it.
+#   • DATABASE_URL — the Supabase CONNECTION POOLER url (port 6543, ?pgbouncer=true).
 #
 # Schema is already applied to the shared DB, so NO migration runs on deploy. Apply
 # any future schema change manually via `prisma db execute` (never migrate deploy /
 # db push — see the project's baselined-migrations history).
 
+# ── Shared, non-secret values ────────────────────────────────────────────────
+# Only literal `value:` entries belong here. Never `sync: false` (see note above).
 envVarGroups:
   - name: velolead-env
     envVars:
-      # ── Core (must be set) ──────────────────────────────────────────────────
-      - key: DATABASE_URL            # Supabase POOLER url
-        sync: false
-      # REQUIRED for the BUILD, not just runtime: prisma/schema.prisma declares
-      # `directUrl = env("DIRECT_URL")`, and the Prisma CLI resolves it in getConfig —
-      # which `prisma generate` (our postinstall) runs. Without it BOTH services fail
-      # to build with "P1012: Environment variable not found: DIRECT_URL".
-      # Supabase → Connect → Direct connection (port 5432).
-      - key: DIRECT_URL
-        sync: false
-      - key: NEXT_PUBLIC_APP_URL     # https://<your-web-service>.onrender.com
-        sync: false
-      - key: TOKEN_ENCRYPTION_KEY    # 64 hex, NOT all-zeros (see note above)
-        sync: false
-      - key: REPORT_SECRET           # long random string (see note above)
-        sync: false
-      - key: ANTHROPIC_API_KEY
-        sync: false
-      # ── Clerk (auth) ────────────────────────────────────────────────────────
-      - key: NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
-        sync: false
-      - key: CLERK_SECRET_KEY
-        sync: false
-      # (CLERK_WEBHOOK_SECRET intentionally absent — no Clerk webhook route exists
-      #  and nothing in the codebase reads it.)
+      # Clerk routing — where the sign-in/up pages live.
       - key: NEXT_PUBLIC_CLERK_SIGN_IN_URL
         value: /sign-in
       - key: NEXT_PUBLIC_CLERK_SIGN_UP_URL
         value: /sign-up
       - key: NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL
         value: /leads
+      # A brand-new signup goes to onboarding, not an empty leads list.
       - key: NEXT_PUBLIC_CLERK_AFTER_SIGN_UP_URL
         value: /onboarding
-      # ── Email (Resend) ──────────────────────────────────────────────────────
-      - key: RESEND_API_KEY
-        sync: false
-      - key: RESEND_FROM_EMAIL
-        sync: false
-      # ── Meta Lead Ads ───────────────────────────────────────────────────────
-      - key: META_APP_ID
-        sync: false
-      - key: META_APP_SECRET
-        sync: false
-      - key: META_VERIFY_TOKEN
-        sync: false
-      - key: META_PAGE_ACCESS_TOKEN
-        sync: false
-      # ── WhatsApp Cloud API (global/dev fallback; per-org creds live in the DB) ─
-      - key: WHATSAPP_PHONE_NUMBER_ID
-        sync: false
-      - key: WHATSAPP_ACCESS_TOKEN
-        sync: false
-      - key: WHATSAPP_LEAD_TEMPLATE_NAME
-        sync: false
-      - key: WHATSAPP_FOLLOWUP_TEMPLATE_NAME
-        sync: false
-      - key: WHATSAPP_OWNER_TEMPLATE_NAME
-        sync: false
-      - key: WHATSAPP_TEMPLATE_LANGUAGE
-        value: en
-      - key: OWNER_WHATSAPP_NUMBER
-        sync: false
-      # ── WhatsApp BSP (Gupshup) — powers 1-click embedded signup + auto-templates ─
-      # Without GUPSHUP_PARTNER_EMAIL + _PASSWORD, isGupshupOnboardingConfigured() is
-      # false → the "Connect WhatsApp (1-click)" button is HIDDEN (manual paste only).
-      # INBOUND_REPLY_SECRET (below) gates the /api/webhooks/gupshup reply callback.
-      - key: GUPSHUP_PARTNER_EMAIL
-        sync: false
-      - key: GUPSHUP_PARTNER_PASSWORD
-        sync: false
-      - key: GUPSHUP_PARTNER_API_BASE
-        value: https://partner.gupshup.io/partner
-      # ── Razorpay (billing) ──────────────────────────────────────────────────
-      - key: RAZORPAY_KEY_ID
-        sync: false
-      - key: RAZORPAY_KEY_SECRET
-        sync: false
-      - key: RAZORPAY_WEBHOOK_SECRET
-        sync: false
-      - key: RAZORPAY_PLAN_STARTER_MONTHLY
-        sync: false
-      - key: RAZORPAY_PLAN_STARTER_YEARLY
-        sync: false
-      - key: RAZORPAY_PLAN_GROWTH_MONTHLY
-        sync: false
-      - key: RAZORPAY_PLAN_GROWTH_YEARLY
-        sync: false
-      - key: RAZORPAY_PLAN_TEAM_MONTHLY
-        sync: false
-      - key: RAZORPAY_PLAN_TEAM_YEARLY
-        sync: false
-      # Agency tier — blank keeps agency onboarding manual; set to go self-serve.
-      - key: RAZORPAY_PLAN_AGENCY_MONTHLY
-        sync: false
-      - key: RAZORPAY_PLAN_AGENCY_YEARLY
-        sync: false
-      # ── Inbound reply webhooks + misc ───────────────────────────────────────
-      - key: INBOUND_REPLY_SECRET
-        sync: false
-      - key: SALESPERSON_ALERT_EMAIL
-        sync: false
-      - key: SENTRY_DSN              # optional — leave blank for console-only
-        sync: false
-      - key: SENTRY_ENVIRONMENT      # optional tag; defaults to NODE_ENV
+      # Deployment tag shown in Sentry.
+      - key: SENTRY_ENVIRONMENT
         value: production
       # Domain shown on per-org lead-forwarding addresses (leads-<key>@THIS).
       # Display only — routing matches the "leads-<key>" prefix on ANY domain.
       - key: INBOUND_EMAIL_DOMAIN
         value: inbound.velolead.in
-      # pg-boss concurrency per lead-job handler. Given an EXPLICIT value here so
-      # nobody adds the key in the dashboard and leaves it blank. (env.ts now treats
-      # a blank value as unset, but an explicit value removes the ambiguity too.)
+      # pg-boss concurrency per lead-job handler. Explicit so nobody adds the key
+      # in the dashboard and leaves it blank.
       - key: WORKER_TEAM_SIZE
         value: "15"
+      # Gupshup partner API base — override only for sandbox testing.
+      - key: GUPSHUP_PARTNER_API_BASE
+        value: https://partner.gupshup.io/partner
+      # BCP-47 code matching the approved template language.
+      - key: WHATSAPP_TEMPLATE_LANGUAGE
+        value: en
       # NOTE: ALLOW_CROSS_ORG_INBOUND_FALLBACK is deliberately ABSENT. It is DEV
-      # ONLY — setting it in production lets an inbound WhatsApp reply from an
-      # unrecognised business number attach to the WRONG tenant. Never add it here.
+      # ONLY — in production it lets an inbound WhatsApp reply from an unrecognised
+      # business number attach to the WRONG tenant, and the app now refuses to boot
+      # if it is set. Never add it here.
 
 services:
-  # ── Web app (Next.js) ─────────────────────────────────────────────────────────
+  # ── Web app (Next.js) ───────────────────────────────────────────────────────
   - type: web
     name: velolead-web
     runtime: node
@@ -152,8 +78,48 @@ services:
     healthCheckPath: /api/health
     envVars:
       - fromGroup: velolead-env
+      # ── Render will PROMPT for each of these during Blueprint creation ───────
+      # Database. DIRECT_URL is required for the BUILD, not just runtime:
+      # prisma/schema.prisma declares directUrl, and `prisma generate` (our
+      # postinstall) resolves it — without it BOTH services fail to build with
+      # "P1012: Environment variable not found: DIRECT_URL".
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      # Must be your live https:// URL — localhost refuses to boot.
+      - key: NEXT_PUBLIC_APP_URL
+        sync: false
+      # 64 hex chars. Decrypts every customer's stored WhatsApp token.
+      - key: TOKEN_ENCRYPTION_KEY
+        sync: false
+      - key: REPORT_SECRET
+        sync: false
+      # Gates the Gupshup + email inbound webhooks. Unset = every inbound reply
+      # is rejected, so no qualification, no owner commands, no booking.
+      - key: INBOUND_REPLY_SECRET
+        sync: false
+      # Without this NOTHING is classified: no lead is ever HOT, so no owner
+      # alert ever fires — and it fails silently.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+        sync: false
+      - key: CLERK_SECRET_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
+      - key: SALESPERSON_ALERT_EMAIL
+        sync: false
+      # Blank = console-only logging. Fill it before real customers.
+      - key: SENTRY_DSN
+        sync: false
 
-  # ── Background worker (lead pipeline — pg-boss jobs) ──────────────────────────
+  # ── Background worker (lead pipeline — pg-boss jobs) ────────────────────────
+  # Every secret is pulled from the web service, so it is entered exactly once and
+  # the two services can never hold different values for the same key.
   - type: worker
     name: velolead-worker
     runtime: node
@@ -164,3 +130,29 @@ services:
     startCommand: npm run start:worker
     envVars:
       - fromGroup: velolead-env
+      - key: DATABASE_URL
+        fromService: { type: web, name: velolead-web, envVarKey: DATABASE_URL }
+      - key: DIRECT_URL
+        fromService: { type: web, name: velolead-web, envVarKey: DIRECT_URL }
+      - key: NEXT_PUBLIC_APP_URL
+        fromService: { type: web, name: velolead-web, envVarKey: NEXT_PUBLIC_APP_URL }
+      - key: TOKEN_ENCRYPTION_KEY
+        fromService: { type: web, name: velolead-web, envVarKey: TOKEN_ENCRYPTION_KEY }
+      - key: REPORT_SECRET
+        fromService: { type: web, name: velolead-web, envVarKey: REPORT_SECRET }
+      - key: INBOUND_REPLY_SECRET
+        fromService: { type: web, name: velolead-web, envVarKey: INBOUND_REPLY_SECRET }
+      - key: ANTHROPIC_API_KEY
+        fromService: { type: web, name: velolead-web, envVarKey: ANTHROPIC_API_KEY }
+      - key: NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+        fromService: { type: web, name: velolead-web, envVarKey: NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }
+      - key: CLERK_SECRET_KEY
+        fromService: { type: web, name: velolead-web, envVarKey: CLERK_SECRET_KEY }
+      - key: RESEND_API_KEY
+        fromService: { type: web, name: velolead-web, envVarKey: RESEND_API_KEY }
+      - key: RESEND_FROM_EMAIL
+        fromService: { type: web, name: velolead-web, envVarKey: RESEND_FROM_EMAIL }
+      - key: SALESPERSON_ALERT_EMAIL
+        fromService: { type: web, name: velolead-web, envVarKey: SALESPERSON_ALERT_EMAIL }
+      - key: SENTRY_DSN
+        fromService: { type: web, name: velolead-web, envVarKey: SENTRY_DSN }
