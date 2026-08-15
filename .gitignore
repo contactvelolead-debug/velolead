@@ -1,0 +1,68 @@
+# dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# ── Secrets — NEVER commit ────────────────────────────────────────────────────
+# .env is NOT safe to commit: Prisma CLI auto-loads it, so it holds DATABASE_URL /
+# DIRECT_URL, and it has historically held every other secret too. Keep real values
+# in .env.local (loaded by Next + the npm scripts) and put ONLY the two Prisma vars
+# in .env — but ignore both regardless.
+#
+# TOKEN_ENCRYPTION_KEY lives in there, and it decrypts EVERY customer's stored
+# WhatsApp token. Leaking it is not "rotate a key", it is a breach of every tenant
+# at once. .env.example is deliberately NOT ignored — it is the template and holds
+# no real values.
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+
+# ── Audit tooling (app.py) and everything it generates ────────────────────────
+# The script and its reports quote source lines and list internal file paths, and
+# the log can contain env-var names. None of it belongs in a public repo.
+app.py
+audit-report.md
+audit-report.json
+audit-progress.json
+tree4.txt
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ── Next.js / build output ────────────────────────────────────────────────────
+.next/
+out/
+dist/
+build/
+coverage/
+# TypeScript incremental build cache — machine-specific, ~280 KB, regenerated on
+# every build. Committing it causes noisy diffs and pointless merge conflicts.
+tsconfig.tsbuildinfo
+*.tsbuildinfo
+
+# ── Logs ──────────────────────────────────────────────────────────────────────
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ── Editor / OS / local tooling ───────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.idea/
+# Personal Claude Code settings — machine-specific paths and allow-lists.
+# .claude/settings.json (shared, no ".local") IS committed on purpose.
+.claude/settings.local.json
+
+# ── prisma ────────────────────────────────────────────────────────────────────
+prisma/migrations/*.sql.bak
+
+# ── generated ─────────────────────────────────────────────────────────────────
+# 1.1 MB directory dump — regenerated whenever needed, never reviewed in a diff.
+tree.txt

@@ -1,0 +1,120 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import type { LeadStatus } from "@prisma/client";
+import { requireOrg } from "@/auth/requireOrg";
+import { leadRepo } from "@/db/repositories/leadRepo";
+import { sendWAText } from "@/messaging/whatsapp/sendWaText";
+import { hasWhatsApp } from "@/messaging/whatsapp/waCreds";
+import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
+import { isOptedOut } from "@/core/leads/optOut";
+import { db } from "@/db/prisma";
+
+// WhatsApp only permits free-form ("session") text within 24h of the lead's last
+// inbound WhatsApp message. Outside it, only pre-approved templates are allowed.
+const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export async function updateAssignee(
+  leadId: string,
+  userId: string | null,
+): Promise<void> {
+  const { orgId } = await requireOrg();
+  // Verify the target user belongs to this org (or allow unassign with null)
+  if (userId) {
+    const user = await db.user.findFirst({ where: { id: userId, orgId }, select: { id: true } });
+    if (!user) return;
+  }
+  await leadRepo.update(orgId, leadId, {
+    assignedTo: userId ? { connect: { id: userId } } : { disconnect: true },
+  });
+  revalidatePath(`/leads/${leadId}`);
+}
+
+export async function updateLeadStatus(leadId: string, status: LeadStatus) {
+  const { orgId } = await requireOrg();
+  // orgId-scoped — silently no-ops if lead belongs to another org
+  await leadRepo.updateStatus(orgId, leadId, status);
+  revalidatePath(`/leads/${leadId}`);
+  revalidatePath("/leads");
+}
+
+export async function sendMessage(
+  leadId: string,
+  body: string,
+): Promise<{ error?: string; notice?: string }> {
+  const { orgId } = await requireOrg();
+
+  const text = body.trim();
+  if (!text) return { error: "Message cannot be empty" };
+
+  // Org-scoped fetch — returns null if the lead isn't ours
+  const lead = await leadRepo.findById(orgId, leadId);
+  if (!lead) return { error: "Lead not found" };
+
+  // ── Leads are messaged ONLY via WhatsApp ─────────────────────────────────
+  // No phone → we can't WhatsApp them, and we never email a lead from Velolead's
+  // shared address. Tell the owner to email this lead from their OWN business email.
+  if (!lead.phone) {
+    return {
+      error: lead.email
+        ? `This lead has no phone number, so we can't message them on WhatsApp. ` +
+          `Please email them yourself from your own business email: ${lead.email}`
+        : "This lead has no phone number, so we can't message them on WhatsApp.",
+    };
+  }
+
+  // Opt-out gate: this lead asked to stop WhatsApp messages — don't send.
+  if (await isOptedOut(orgId, lead.phone)) {
+    return { error: "This lead opted out of WhatsApp messages (replied STOP). Reach them by phone instead." };
+  }
+
+  // This org's OWN WhatsApp creds (env fallback in dev only) — never another org's.
+  const waCreds = await getOrgWhatsAppCreds(orgId);
+  if (!hasWhatsApp(waCreds)) {
+    return { error: "WhatsApp isn't connected yet — connect your number in Settings → Channels." };
+  }
+
+  // WhatsApp free-form text is only delivered inside the 24h customer-service
+  // window, which opens on the lead's most recent INBOUND WhatsApp message.
+  const lastWaInbound = await db.message.findFirst({
+    where:   { orgId, conversation: { leadId }, direction: "INBOUND", channel: "whatsapp" },
+    orderBy: { sentAt: "desc" },
+    select:  { sentAt: true },
+  });
+  const windowOpen =
+    !!lastWaInbound && Date.now() - lastWaInbound.sentAt.getTime() <= WHATSAPP_WINDOW_MS;
+  if (!windowOpen) {
+    return {
+      error:
+        "This lead hasn't messaged you on WhatsApp in the last 24 hours, so WhatsApp won't " +
+        "deliver a free-form message. Wait for them to reply, or call them directly.",
+    };
+  }
+
+  const waPhone = lead.phone.replace(/^\+/, "").replace(/[\s\-]/g, "");
+  const waId    = await sendWAText(waPhone, text, waCreds); // the owner's exact typed text
+  if (!waId) {
+    return { error: "WhatsApp send failed — check WhatsApp configuration and try again." };
+  }
+
+  // Persist the outbound message — same pattern as handleNewLead.ts
+  await db.$transaction(async (tx) => {
+    const convo = await tx.conversation.upsert({
+      where:  { leadId },
+      update: {},
+      create: { orgId, leadId },
+    });
+    await tx.message.create({
+      data: {
+        orgId,
+        conversationId: convo.id,
+        direction:      "OUTBOUND",
+        channel:        "whatsapp",
+        body:           text,
+        metadata:       { channelMessageId: waId, source: "owner_reply" },
+      },
+    });
+  });
+
+  revalidatePath(`/leads/${leadId}`);
+  return {};
+}

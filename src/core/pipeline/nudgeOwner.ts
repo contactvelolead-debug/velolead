@@ -1,0 +1,116 @@
+/**
+ * Aggressive owner-reminder loop for a HOT lead.
+ *
+ * After the first WhatsApp owner alert (alertSalesperson), this job re-pings the
+ * owner on a PER-ORG interval UNTIL they HANDLE the lead — i.e. mark it
+ * QUALIFIED / CONVERTED / DISQUALIFIED (the owner WhatsApp commands called / won /
+ * lost set exactly these). It self-reschedules the next reminder each time, and
+ * gives up after the org's attempt budget so it never pings for days. So a hot lead
+ * is never silently lost — the owner keeps getting buzzed until they act.
+ *
+ * Cadence, attempt budget and quiet hours come from Organization.config.nudge (see
+ * @/core/org/nudgeConfig). Reminders held during quiet hours do NOT consume an
+ * attempt, so an overnight lead still has its full budget when the owner wakes up.
+ */
+import { db } from "@/db/prisma";
+import { boss, bossReady } from "@/queue/boss";
+import { JOB_NAMES, type NudgeOwnerPayload } from "@/queue/jobs";
+import { sendWhatsAppOwnerAlert, extractEnquiry } from "@/core/pipeline/alertSalesperson";
+import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
+import { resolveNudgeConfig, isQuietHour, nextAllowedSendTime } from "@/core/org/nudgeConfig";
+import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
+import { hasWhatsApp } from "@/messaging/whatsapp/waCreds";
+import { env } from "@/lib/env";
+import { logger } from "@/lib/logger";
+
+// The owner has dealt with the lead once it reaches any of these — set by their
+// WhatsApp commands: called → QUALIFIED, won → CONVERTED, lost → DISQUALIFIED.
+const HANDLED_STATUSES = new Set(["QUALIFIED", "CONVERTED", "DISQUALIFIED"]);
+
+export async function nudgeOwner({ leadId, attempt }: NudgeOwnerPayload): Promise<void> {
+  const lead = await db.lead.findUnique({
+    where:   { id: leadId },
+    include: { org: true },
+  });
+  if (!lead) return; // lead gone — stop the chain
+
+  const cfg = resolveNudgeConfig(lead.org.config);
+
+  // ── Stop conditions ──────────────────────────────────────────────────────
+  if (!cfg.enabled) {
+    logger.info({ leadId, attempt }, "nudgeOwner: reminders disabled for this org — stopping");
+    return;
+  }
+  if (HANDLED_STATUSES.has(lead.status)) {
+    logger.info({ leadId, status: lead.status, attempt }, "nudgeOwner: lead handled — stopping reminders");
+    return;
+  }
+  if (attempt > cfg.maxAttempts) {
+    logger.info({ leadId, attempt, maxAttempts: cfg.maxAttempts }, "nudgeOwner: max reminders reached — stopping");
+    return;
+  }
+
+  // ── An upcoming booked appointment pauses the nudges ─────────────────────
+  // The owner has a locked time with this lead; buzzing them every 30 minutes
+  // until then is noise, and noise is what gets Velolead muted.
+  //
+  // Deliberately only while the appointment is still in the FUTURE. Once the
+  // time passes, nudging resumes — an owner who no-showed still has to mark the
+  // lead won/lost/called, and that is exactly when they most need chasing.
+  const upcoming = await db.appointment.findFirst({
+    where:  { leadId, status: "CONFIRMED", scheduledFor: { gt: new Date() } },
+    select: { scheduledFor: true },
+  });
+  if (upcoming) {
+    await bossReady;
+    // Resume shortly after the appointment, not on the normal interval, so the
+    // chain survives without pinging through the meeting itself.
+    const resumeAt = new Date((upcoming.scheduledFor as Date).getTime() + cfg.intervalMinutes * 60_000);
+    await boss.send(JOB_NAMES.NUDGE_OWNER, { leadId, attempt }, { startAfter: resumeAt });
+    logger.info(
+      { leadId, attempt, resumeAt: resumeAt.toISOString() },
+      "nudgeOwner: appointment booked — reminders paused until after it (attempt not consumed)",
+    );
+    return;
+  }
+
+  // ── Re-ping the owner on WhatsApp ────────────────────────────────────────
+  const ownerPhone = resolveOwnerWhatsappNumber(lead.org.config, env.OWNER_WHATSAPP_NUMBER);
+  const waCreds    = await getOrgWhatsAppCreds(lead.orgId);
+  if (!ownerPhone || !hasWhatsApp(waCreds)) {
+    logger.warn({ leadId }, "nudgeOwner: owner WhatsApp not available — stopping reminders");
+    return; // can't nudge without an owner number + WhatsApp
+  }
+
+  // ── Quiet hours ──────────────────────────────────────────────────────────
+  // Hold the reminder until the window opens and DON'T burn an attempt — otherwise
+  // an overnight HOT lead would exhaust its whole budget while the owner slept and
+  // arrive at zero reminders left in the morning.
+  const now = new Date();
+  if (isQuietHour(now, cfg.quietHours)) {
+    const resumeAt = nextAllowedSendTime(now, cfg.quietHours);
+    await bossReady;
+    await boss.send(JOB_NAMES.NUDGE_OWNER, { leadId, attempt }, { startAfter: resumeAt });
+    logger.info(
+      { leadId, attempt, resumeAt: resumeAt.toISOString() },
+      "nudgeOwner: quiet hours — reminder held until the window opens (attempt not consumed)",
+    );
+    return;
+  }
+
+  try {
+    await sendWhatsAppOwnerAlert({ lead, enquiry: extractEnquiry(lead.rawPayload), ownerPhone, waCreds });
+    logger.info({ leadId, attempt, to: ownerPhone }, "nudgeOwner: re-pinged owner about HOT lead");
+  } catch (err) {
+    // A failed re-ping must not kill the chain — try again next interval.
+    logger.warn({ leadId, attempt, err: String(err) }, "nudgeOwner: reminder send failed — retrying next interval");
+  }
+
+  // ── Schedule the next reminder ───────────────────────────────────────────
+  await bossReady;
+  await boss.send(
+    JOB_NAMES.NUDGE_OWNER,
+    { leadId, attempt: attempt + 1 },
+    { startAfter: new Date(Date.now() + cfg.intervalMinutes * 60_000) },
+  );
+}

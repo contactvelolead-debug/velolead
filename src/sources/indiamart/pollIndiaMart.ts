@@ -1,0 +1,91 @@
+/**
+ * Polls the IndiaMART Lead Manager API for all active INDIAMART LeadSources
+ * and feeds every new lead into the standard ingestLead pipeline.
+ *
+ * Called by the worker on a pg-boss schedule (every 30 minutes).
+ * The last poll timestamp is stored in LeadSource.config.lastPolledAt so restarts
+ * never re-ingest already-processed leads (the providerLeadId dedup is the real guard).
+ */
+import { db } from "@/db/prisma";
+import { ingestLead } from "@/core/leads/ingestLead";
+import { fetchIndiaMartLeads, normalizeImLead } from "./indiaMartSource";
+import { logger } from "@/lib/logger";
+
+interface ImConfig {
+  apiKey?:       string;
+  lastPolledAt?: string; // ISO string; first run defaults to 24 h ago
+  lookbackHours?: number; // default 1 — overlap window to catch delayed deliveries
+}
+
+async function pollOne(sourceId: string): Promise<void> {
+  const source = await db.leadSource.findUnique({
+    where:  { id: sourceId },
+    select: { id: true, orgId: true, config: true },
+  });
+  if (!source) return;
+
+  const config = (source.config ?? {}) as ImConfig;
+
+  if (!config.apiKey) {
+    logger.error({ sourceId }, "pollIndiaMart: apiKey not in LeadSource.config — skip");
+    return;
+  }
+
+  const now     = new Date();
+  const overlap = (config.lookbackHours ?? 1) * 60 * 60 * 1000; // default 1 h overlap
+
+  // lastPolledAt is free-form JSON config, so it can be malformed (hand-edited,
+  // or written by an older build). new Date("garbage") yields Invalid Date, whose
+  // getTime() is NaN — that would silently poll IndiaMART with a NaN timestamp
+  // and return nothing, forever, with no error to notice. Fall back to the
+  // first-run window instead.
+  const lastPolled = config.lastPolledAt ? new Date(config.lastPolledAt) : null;
+  const lastPolledValid = lastPolled && !Number.isNaN(lastPolled.getTime()) ? lastPolled : null;
+  if (config.lastPolledAt && !lastPolledValid) {
+    logger.warn({ sourceId, lastPolledAt: config.lastPolledAt }, "pollIndiaMart: unparseable lastPolledAt — using 24h window");
+  }
+
+  const from = lastPolledValid
+    ? new Date(lastPolledValid.getTime() - overlap)
+    : new Date(now.getTime() - 24 * 60 * 60 * 1000); // first run: last 24 h
+
+  logger.info({ sourceId, from, to: now }, "IndiaMART poll starting");
+
+  let leads;
+  try {
+    leads = await fetchIndiaMartLeads(config.apiKey, from, now);
+  } catch (err) {
+    logger.error({ sourceId, err: String(err) }, "IndiaMART API fetch failed");
+    throw err; // pg-boss will retry the job
+  }
+
+  let ingested = 0;
+  for (const raw of leads) {
+    const normalised = normalizeImLead(raw, source.orgId, source.id);
+    const result     = await ingestLead(normalised);
+    if (!result.duplicate) ingested++;
+  }
+
+  // Persist the poll timestamp so the next run picks up from here
+  await db.leadSource.update({
+    where: { id: sourceId },
+    data:  { config: { ...config, lastPolledAt: now.toISOString() } },
+  });
+
+  logger.info({ sourceId, total: leads.length, ingested }, "IndiaMART poll complete");
+}
+
+/** Entry point called by the worker job. Polls ALL active INDIAMART sources. */
+export async function pollAllIndiaMart(): Promise<void> {
+  const sources = await db.leadSource.findMany({
+    where:  { type: "INDIAMART", isActive: true },
+    select: { id: true },
+  });
+
+  if (sources.length === 0) {
+    logger.info({}, "pollAllIndiaMart: no active INDIAMART sources");
+    return;
+  }
+
+  await Promise.allSettled(sources.map((s) => pollOne(s.id)));
+}

@@ -1,0 +1,112 @@
+/**
+ * Per-org WhatsApp send credentials + the "prefer org, fall back to env" resolver.
+ *
+ * The messaging layer stays DB-free: callers (pipeline / web actions) fetch the
+ * org's creds via getOrgWhatsAppCreds(orgId) and pass them in. These helpers turn
+ * those creds (or the global env fallback) into the concrete transport every
+ * WhatsApp sender needs — phoneNumberId + accessToken + template language.
+ *
+ * Multi-tenant rule: when an org has its OWN creds we ALWAYS use them, so one
+ * org's lead is never messaged from another org's number. The global env.WHATSAPP_*
+ * is a DEV/TEST fallback only (removed in a later step).
+ */
+import { env } from "@/lib/env";
+
+/** Per-org WhatsApp creds, as returned by getOrgWhatsAppCreds (structurally). */
+export interface WhatsAppSendCreds {
+  phoneNumberId:     string;
+  accessToken:       string;
+  templates?:        unknown;          // { leadReply, followUp, ownerAlert } names, or null
+  templateLanguage?: string | null;
+  provider?:         string;           // send transport; absent/"meta_cloud" → Meta Cloud API
+  providerConfig?:   unknown;          // BSP-specific non-secret config (null for meta_cloud)
+}
+
+/** Concrete transport actually used to call the Graph API. */
+export interface ResolvedWaTransport {
+  phoneNumberId:    string;
+  accessToken:      string;
+  templateLanguage: string;
+}
+
+/**
+ * Resolve the transport to use: the org's own creds win; otherwise the global env
+ * (dev/test). Returns null when NEITHER is configured — callers must then log+skip
+ * (never crash, never send from a wrong identity).
+ */
+export function resolveWaTransport(creds?: WhatsAppSendCreds | null): ResolvedWaTransport | null {
+  if (creds?.phoneNumberId && creds.accessToken) {
+    const lang = typeof creds.templateLanguage === "string" ? creds.templateLanguage.trim() : "";
+    return {
+      phoneNumberId:    creds.phoneNumberId,
+      accessToken:      creds.accessToken,
+      templateLanguage: lang || env.WHATSAPP_TEMPLATE_LANGUAGE || "en",
+    };
+  }
+  if (env.WHATSAPP_PHONE_NUMBER_ID && env.WHATSAPP_ACCESS_TOKEN) {
+    return {
+      phoneNumberId:    env.WHATSAPP_PHONE_NUMBER_ID,
+      accessToken:      env.WHATSAPP_ACCESS_TOKEN,
+      templateLanguage: env.WHATSAPP_TEMPLATE_LANGUAGE || "en",
+    };
+  }
+  return null;
+}
+
+/** True when a WhatsApp send is possible from either the org's creds or env. */
+export function hasWhatsApp(creds?: WhatsAppSendCreds | null): boolean {
+  return resolveWaTransport(creds) !== null;
+}
+
+/**
+ * True when this org's WhatsApp templates are NOT yet usable for a business-initiated
+ * (template) send. Only ever true for a Gupshup org whose auto-provisioned templates
+ * are still pending/rejected approval (providerConfig.templateStatus !== "approved").
+ *
+ * Conservative by design: meta_cloud orgs, and Gupshup orgs we never auto-provisioned
+ * (no templateStatus), return FALSE — so this never blocks an org that manages its own
+ * approved templates. Callers use it to log+skip first-contact and retry once approved.
+ */
+export function templatesPending(creds?: WhatsAppSendCreds | null): boolean {
+  if (creds?.provider !== "gupshup") return false;
+  const cfg = creds?.providerConfig;
+  if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return false;
+  const status = (cfg as Record<string, unknown>).templateStatus;
+  return typeof status === "string" && status.toLowerCase() !== "approved";
+}
+
+/**
+ * True when this org's BOOKING templates are usable for a template send.
+ *
+ * Deliberately separate from templatesPending(): a pending booking template must
+ * never block first contact, and an unapproved one must only make appointment
+ * REMINDERS go quiet. Mirrors templatesPending's conservatism — an org we did not
+ * auto-provision (meta_cloud, or manually-connected Gupshup) is assumed to own its
+ * templates and returns true; if that assumption is wrong the send simply fails and
+ * sendAppointmentReminder logs and skips, which is the same end state.
+ */
+export function bookingTemplatesApproved(creds?: WhatsAppSendCreds | null): boolean {
+  if (creds?.provider !== "gupshup") return true;
+  const cfg = creds?.providerConfig;
+  if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return true;
+  const status = (cfg as Record<string, unknown>).bookingTemplateStatus;
+  if (typeof status !== "string") return true; // never provisioned → don't block
+  return status.toLowerCase() === "approved";
+}
+
+/**
+ * Pick a per-org template NAME by kind from the org's templates JSON. Returns
+ * undefined when the org didn't configure one, so the caller can fall back to its
+ * env default.
+ */
+export function pickTemplate(
+  creds: WhatsAppSendCreds | null | undefined,
+  kind: "leadReply" | "followUp" | "ownerAlert" | "appointmentConfirmed" | "appointmentReminder",
+): string | undefined {
+  const t = creds?.templates;
+  if (t && typeof t === "object" && !Array.isArray(t)) {
+    const v = (t as Record<string, unknown>)[kind];
+    if (typeof v === "string" && v.trim()) return v.trim();
+  }
+  return undefined;
+}

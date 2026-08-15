@@ -1,0 +1,530 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ── Organization ───────────────────────────────────────────────────────────────
+// Tenant root — one row per business using Velolead.
+
+model Organization {
+  id         String      @id @default(cuid())
+  name       String
+  clerkOrgId String?     @unique // linked once Clerk org is provisioned
+  language   OrgLanguage @default(HINGLISH)
+  type       OrgType     @default(STANDARD)
+  // Set on CLIENT orgs to point to their managing AGENCY org.
+  // NULL on STANDARD and AGENCY orgs.
+  agencyId   String?
+  // Stable secret used to authenticate inbound webhook calls (no Clerk session needed).
+  ingestKey  String      @unique @default(uuid())
+  // Per-org runtime settings (follow-up windows, messaging prefs, routing, etc.)
+  // routing key shape: { strategy, areaRules, typeRules } — see src/core/routing/routeLead.ts
+  config     Json?
+  // Self-serve trial: set to now + 14 days on fresh-org signup. While now < this
+  // (and there is no ACTIVE paid subscription) the org has full access, capped at
+  // Starter limits. NULL on orgs that never had a trial (e.g. invited teammates).
+  trialEndsAt DateTime?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  users        User[]
+  leadSources  LeadSource[]
+  leads        Lead[]
+  events       Event[]
+  subscription    Subscription?
+  invitations     Invitation[]
+  offerings       Offering[]
+  whatsappAccount WhatsAppAccount?
+  optOuts         OptOut[]
+  appointments    Appointment[]
+  // Self-referential agency relationship
+  agency       Organization?  @relation("AgencyClients", fields: [agencyId], references: [id])
+  clients      Organization[] @relation("AgencyClients")
+
+  @@index([agencyId])
+}
+
+// ── Offering ───────────────────────────────────────────────────────────────────
+// Per-org business "catalog" — what this org actually sells. Drives the AI's
+// product knowledge (added in a later step). Vertical-agnostic: a row can be a
+// product, service, course, package, or anything else. priceText is OWNER-ENTERED
+// only — never AI-generated — so the AI never invents prices.
+
+model Offering {
+  id          String       @id @default(cuid())
+  orgId       String
+  org         Organization @relation(fields: [orgId], references: [id])
+  name        String
+  kind        String // "product" | "service" | "course" | "package" | "other"
+  description String?
+  priceText   String? // owner-entered, e.g. "₹80L–₹1.2Cr", "₹999/mo" — NEVER AI-generated
+  options     String[] // variants/durations/features
+  active      Boolean      @default(true)
+  sortOrder   Int          @default(0)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([orgId])
+}
+
+// ── WhatsAppAccount ──────────────────────────────────────────────────────────────
+// Each org's OWN WhatsApp Cloud API credentials, so sends can go from the org's
+// own number instead of a shared system number. One row per org (orgId @unique).
+// accessTokenEnc is ALWAYS stored encrypted via tokenCrypto.encryptToken — the
+// plaintext token is never persisted. Resolve creds via getOrgWhatsAppCreds().
+
+model WhatsAppAccount {
+  id                 String       @id @default(cuid())
+  orgId              String       @unique
+  org                Organization @relation(fields: [orgId], references: [id])
+  phoneNumberId      String
+  wabaId             String?
+  displayPhoneNumber String?
+  accessTokenEnc     String // encrypted via tokenCrypto.encryptToken
+  // Which send transport this org uses. "meta_cloud" = Meta Cloud API (default,
+  // and what every existing row is). A BSP (e.g. "gupshup") is added later.
+  provider           String       @default("meta_cloud")
+  // BSP-specific NON-SECRET config (app name, source number, api host, …); null
+  // for meta_cloud. Secrets (BSP API key) still live encrypted in accessTokenEnc.
+  providerConfig     Json?
+  mode               String       @default("cloud_api") // "cloud_api" | "coexistence"
+  templates          Json? // { leadReply, followUp, ownerAlert } names
+  templateLanguage   String       @default("en")
+  status             String       @default("connected") // "connected" | "needs_reconnect"
+  connectedAt        DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  @@index([phoneNumberId])
+}
+
+// ── OptOut ─────────────────────────────────────────────────────────────────────
+// Per-org WhatsApp suppression list. A lead's phone lands here when they reply STOP
+// / unsubscribe — we then NEVER message that number again, protecting the org's
+// WhatsApp number from spam reports (which get Meta to ban it). Checked before every
+// outbound message to a lead.
+
+model OptOut {
+  id        String       @id @default(cuid())
+  orgId     String
+  org       Organization @relation(fields: [orgId], references: [id])
+  phone     String // normalised, e.g. +91XXXXXXXXXX
+  reason    String? // e.g. "stop_keyword"
+  createdAt DateTime     @default(now())
+
+  @@unique([orgId, phone])
+  @@index([orgId])
+}
+
+// ── User ───────────────────────────────────────────────────────────────────────
+// Salesperson or admin — Clerk owns credentials, we own assignment data.
+
+model User {
+  id          String       @id @default(cuid())
+  orgId       String
+  org         Organization @relation(fields: [orgId], references: [id])
+  clerkUserId String       @unique
+  email       String
+  name        String?
+  role        UserRole     @default(SALESPERSON)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  assignedLeads Lead[]
+
+  @@index([orgId])
+}
+
+// ── LeadSource ─────────────────────────────────────────────────────────────────
+// A configured inbound channel (Meta page, simulated) — separates source
+// config from individual leads so new sources slot in without touching the pipeline.
+
+model LeadSource {
+  id        String         @id @default(cuid())
+  orgId     String
+  org       Organization   @relation(fields: [orgId], references: [id])
+  name      String // e.g. "DLF Promenade — Meta Lead Ad"
+  type      LeadSourceType
+  config    Json // source-specific: Meta → { pageId, formId }
+  isActive  Boolean        @default(true)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  leads Lead[]
+
+  @@index([orgId])
+}
+
+// ── Lead ───────────────────────────────────────────────────────────────────────
+// One inbound prospect. Unique per (org, provider ID) for idempotency.
+// firstResponseAt drives the speed-to-lead SLA metric.
+
+model Lead {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  sourceId String?
+  source   LeadSource? @relation(fields: [sourceId], references: [id])
+
+  assignedToId String?
+  assignedTo   User?   @relation(fields: [assignedToId], references: [id])
+
+  // Dedup key from the provider (Meta leadgen_id, etc.).
+  // NULL for simulated / anonymous leads — Postgres treats each NULL as distinct,
+  // so the unique constraint does not block multiple null-ID rows.
+  providerLeadId String?
+
+  name       String?
+  email      String?
+  phone      String?
+  rawPayload Json // full original payload, stored verbatim and never discarded
+
+  status             LeadStatus         @default(NEW)
+  score              LeadScore? // set after AI classification: HOT | WARM | COLD
+  reachabilityStatus ReachabilityStatus @default(UNKNOWN)
+
+  firstResponseAt DateTime? // set when first OUTBOUND message is sent — SLA clock
+  qualifiedAt     DateTime?
+  assignedAt      DateTime? // set when the lead is routed to a rep
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  conversation  Conversation?
+  events        Event[]
+  followUpSteps FollowUpStep[]
+  appointments  Appointment[]
+
+  // ── Idempotency constraint ─────────────────────────────────────────────────
+  // Prevents a duplicate lead from the same provider being inserted twice.
+  // Simulated leads (providerLeadId = NULL) are exempt due to Postgres NULL semantics.
+  @@unique([orgId, providerLeadId])
+  @@index([orgId, createdAt(sort: Desc)])
+  @@index([orgId, status])
+  @@index([orgId, assignedToId])
+  @@index([orgId, score])
+  @@index([orgId, reachabilityStatus])
+}
+
+// ── FollowUpStep ───────────────────────────────────────────────────────────────
+// One row per step in a lead's follow-up sequence.
+// sentAt is set BEFORE the message is sent — at-most-once idempotency guard.
+// cancelledAt is set when the lead replies, voiding any unsent steps.
+
+model FollowUpStep {
+  id           String    @id @default(cuid())
+  orgId        String
+  leadId       String
+  lead         Lead      @relation(fields: [leadId], references: [id])
+  step         Int // 0-indexed position (0 = first reminder)
+  scheduledFor DateTime // when the pg-boss job is scheduled to fire
+  sentAt       DateTime? // set before sending; null = pending (idempotency marker)
+  cancelledAt  DateTime? // set when lead replies or sequence is voided
+  jobId        String? // pg-boss job ID — informational
+
+  createdAt DateTime @default(now())
+
+  @@unique([leadId, step]) // one row per step per lead — prevents double-scheduling
+  @@index([orgId, scheduledFor])
+  @@index([leadId, cancelledAt])
+}
+
+// ── Appointment ────────────────────────────────────────────────────────────────
+// Phase 1 "deal locking": at the yes-moment the AI offers slots the OWNER
+// pre-authorised, and the lead picks one. The AI never invents a time — every
+// slot in proposedSlots is generated from Organization.config.booking.
+//
+// scheduledFor is NULL while PROPOSED: the appointment holds capacity across
+// EVERY slot in proposedSlots until the lead picks one or the hold expires
+// (holdMinutes). That makes capacity a computed query with no reaper job —
+// see src/core/booking/capacity.ts.
+
+model Appointment {
+  id     String       @id @default(cuid())
+  orgId  String
+  org    Organization @relation(fields: [orgId], references: [id])
+  leadId String
+  lead   Lead         @relation(fields: [leadId], references: [id])
+
+  scheduledFor DateTime? // null until CONFIRMED
+  durationMins Int               @default(30)
+  status       AppointmentStatus @default(PROPOSED)
+  // ISO-8601 strings of the slots offered, in the order they were presented —
+  // the lead's "2" is an index into THIS array, so it must never be rewritten.
+  proposedSlots Json?
+  // Bounded re-offers: if the chosen slot fills first we re-offer exactly once,
+  // then fall back to the normal owner alert. Prevents a spam-report loop.
+  reofferCount Int @default(0)
+
+  confirmedAt  DateTime?
+  cancelledAt  DateTime?
+  remindedAt24 DateTime? // at-most-once markers, mirroring FollowUpStep.sentAt
+  remindedAt2  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([orgId, scheduledFor])
+  @@index([leadId, status])
+  @@index([orgId, status])
+}
+
+// ── Conversation ───────────────────────────────────────────────────────────────
+// One-per-lead thread that groups all back-and-forth messages with a prospect.
+
+model Conversation {
+  id     String @id @default(cuid())
+  orgId  String
+  leadId String @unique // 1-to-1 with Lead
+  lead   Lead   @relation(fields: [leadId], references: [id])
+
+  messages Message[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([orgId])
+}
+
+// ── Message ────────────────────────────────────────────────────────────────────
+// A single outbound or inbound message within a conversation.
+
+model Message {
+  id             String       @id @default(cuid())
+  orgId          String
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+
+  direction Direction
+  channel   String // "sms" | "email"
+  body      String
+  metadata  Json? // provider message ID, delivery receipt, etc.
+
+  sentAt DateTime @default(now())
+
+  @@index([conversationId, sentAt])
+  @@index([orgId])
+}
+
+// ── Event ──────────────────────────────────────────────────────────────────────
+// Append-only audit log — every pipeline step is written here.
+// A lead that stops progressing is visibly stuck; nothing is ever silently lost.
+
+model Event {
+  id     String       @id @default(cuid())
+  orgId  String
+  org    Organization @relation(fields: [orgId], references: [id])
+  leadId String
+  lead   Lead         @relation(fields: [leadId], references: [id])
+
+  type EventType
+  meta Json? // freeform detail: error text, channel used, job ID, AI output, etc.
+
+  createdAt DateTime @default(now())
+
+  @@index([leadId, createdAt])
+  @@index([orgId, createdAt])
+  @@index([orgId, type])
+}
+
+// ── Enums ──────────────────────────────────────────────────────────────────────
+
+enum OrgType {
+  STANDARD // regular single-business (default)
+  AGENCY   // manages one or more CLIENT orgs; has roll-up dashboard
+  CLIENT   // managed by an AGENCY; agencyId is set
+}
+
+enum OrgLanguage {
+  EN // formal English
+  HI // Hindi (Devanagari)
+  HINGLISH // casual Roman-script Hindi+English mix (default for India)
+}
+
+enum UserRole {
+  ADMIN
+  SALESPERSON
+}
+
+enum LeadSourceType {
+  META
+  SIMULATED
+  WEBSITE_FORM // embeddable JS snippet on any external website
+  INDIAMART // IndiaMART Lead Manager API (polled by the worker)
+  EMAIL_INBOX // universal email-to-lead: portal lead-emails forwarded to a per-org address, AI-parsed
+  GOOGLE_ADS // native Google Ads lead-form webhook
+}
+
+enum LeadStatus {
+  NEW // just ingested, no contact yet
+  CONTACTED // first outbound message sent
+  QUALIFYING // AI conversation in progress
+  QUALIFIED // AI marked as worth a call
+  DISQUALIFIED // AI ruled out
+  CONVERTED // salesperson confirmed closed
+}
+
+enum ReachabilityStatus {
+  UNKNOWN // not yet checked (default)
+  VALID // phone + email passed all heuristics
+  SUSPECT // fake number pattern or disposable email detected
+}
+
+enum LeadScore {
+  HOT
+  WARM
+  COLD
+}
+
+enum Direction {
+  OUTBOUND
+  INBOUND
+}
+
+enum EventType {
+  INGESTED // raw lead row written to DB
+  JOB_QUEUED // pg-boss job enqueued
+  REACHABILITY_CHECKED // phone/email heuristic result — see meta.status + meta.reason
+  RESPONSE_SENT // initial outbound message sent (sets firstResponseAt)
+  QUALIFY_QUESTION_SENT // AI sent a qualifying question
+  REPLY_RECEIVED // inbound reply from the lead
+  CLASSIFIED // AI produced a score + next action
+  ALERTED // salesperson notified
+  FAILED // any step threw — see meta.error
+  FOLLOW_UP_SCHEDULED // follow-up sequence created after initial response
+  FOLLOW_UP_SENT // one reminder step fired
+  FOLLOW_UP_CANCELLED // remaining steps cancelled (lead replied)
+  // ── Legacy voice values ──────────────────────────────────────────────────
+  // Present in the live DB from an earlier schema version (pushed before the
+  // voice feature was deferred). Kept here so the schema MATCHES the database —
+  // never emitted by the current pipeline, but preserved (never dropped).
+  VOICE_CALL_INITIATED
+  VOICE_CALL_ANSWERED
+  VOICE_CALL_COMPLETED
+  VOICE_NOTE_SENT
+  LEAD_ASSIGNED   // lead routed to a specific rep — see meta.userId, meta.strategy
+  LIMIT_REACHED   // (legacy) superseded by FAIR_USE_CAP_REACHED; kept for old rows
+  OUTREACH_PAUSED_BILLING // org has no active subscription — outreach paused, zero spend (lead still stored)
+  FAIR_USE_CAP_REACHED // org over its plan's fair-use lead cap — outreach paused (lead still stored), surfaced for upsell/overage
+  // ── Phase 1 "deal locking" ───────────────────────────────────────────────
+  APPOINTMENT_PROPOSED    // AI offered the lead a set of owner-authorised time slots
+  APPOINTMENT_BOOKED      // lead picked a slot — time is locked, owner notified
+  APPOINTMENT_CANCELLED   // owner or lead cancelled a confirmed appointment
+  APPOINTMENT_REMINDED    // a -24h / -2h reminder was delivered (see meta.kind)
+  APPOINTMENT_NO_CAPACITY // booking on, but no slot was offerable — see meta.reason
+}
+
+enum AppointmentStatus {
+  PROPOSED  // slots offered, holding capacity until the lead picks or the hold expires
+  CONFIRMED // lead picked a slot — scheduledFor is set and the time is locked
+  CANCELLED // cancelled by the owner (WhatsApp `cancel`) or the lead
+  COMPLETED // the meeting/call happened
+  NO_SHOW   // the time passed with no contact
+}
+
+enum InvitationStatus {
+  PENDING  // invite sent, not yet accepted
+  ACCEPTED // invitee signed up and joined the org
+  REVOKED  // cancelled by an admin before acceptance
+}
+
+// ── Billing ────────────────────────────────────────────────────────────────────
+
+// One row per org — updated in place when subscription status changes.
+// razorpaySubId is the ground-truth key for matching incoming webhook events.
+model Subscription {
+  id                 String             @id @default(cuid())
+  orgId              String             @unique
+  org                Organization       @relation(fields: [orgId], references: [id])
+
+  // Razorpay IDs set at subscription-creation time and never changed by client input.
+  razorpaySubId      String             @unique // sub_xxx
+  razorpayCustomerId String?            // cust_xxx (if Razorpay creates one)
+
+  // planKey matches a key in the hardcoded PLAN_CATALOG — sourced from
+  // subscription.notes on the webhook, NEVER from the client request body.
+  planKey            String
+
+  status             SubscriptionStatus @default(CREATED)
+
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@index([razorpaySubId])
+}
+
+// Idempotency table: one row per processed Razorpay webhook event.
+// Inserting a duplicate event ID (unique constraint violation) means we already
+// handled it — return 200 without re-processing.
+model ProcessedWebhookEvent {
+  id          String   @id // Razorpay event ID from X-Razorpay-Event-Id header
+  source      String   @default("razorpay")
+  processedAt DateTime @default(now())
+}
+
+// ── Rate limiting ────────────────────────────────────────────────────────────
+// Global fixed-window counter shared across ALL web instances (replaces the old
+// per-process in-memory limiter, which weakened as the web tier scaled out).
+// One row per (key, windowStart); the public inbound/widget endpoints increment
+// atomically via an upsert. Old windows are pruned by the daily maintenance cron
+// (see pruneRateLimits). Deliberately uses Postgres, not Redis.
+model RateLimit {
+  key         String
+  windowStart DateTime // start of the fixed window (epoch-aligned to the window size)
+  count       Int      @default(0)
+
+  @@id([key, windowStart])
+  @@index([windowStart]) // for cheap pruning of expired windows
+}
+
+// ── Worker liveness heartbeat ────────────────────────────────────────────────
+// Single fixed-id row ("worker") the background worker updates on a short
+// interval. /api/health/worker reads lastBeatAt to detect a dead worker — which
+// would otherwise leave every lead silently stranded at INGESTED/JOB_QUEUED with
+// no alert. With multiple workers they share this row, so it only goes stale when
+// NONE are alive. See src/core/health/workerHeartbeat.ts.
+model WorkerHeartbeat {
+  id         String   @id // fixed "worker" sentinel — always one row
+  lastBeatAt DateTime     // updated on every beat; staleness ⇒ worker down
+  startedAt  DateTime @default(now())
+  pid        Int?         // OS pid of the most recent writer (informational)
+}
+
+// ── Team invitation ─────────────────────────────────────────────────────────────
+// A pending invite for someone to join an org as a member. When a brand-new user
+// signs up with a matching email, provisionUser() joins them to this org (with the
+// invited role) instead of creating a fresh org. Seat limits are enforced at
+// invite-creation time against the plan's entitlements.
+model Invitation {
+  id         String           @id @default(cuid())
+  orgId      String
+  org        Organization     @relation(fields: [orgId], references: [id])
+  email      String
+  role       UserRole         @default(SALESPERSON)
+  status     InvitationStatus @default(PENDING)
+  token      String           @unique @default(uuid()) // for a direct accept link
+  createdAt  DateTime         @default(now())
+  acceptedAt DateTime?
+
+  // One outstanding invite per email per org.
+  @@unique([orgId, email])
+  @@index([orgId])
+  @@index([email, status])
+}
+
+enum SubscriptionStatus {
+  CREATED    // subscription created, awaiting first payment
+  ACTIVE     // payment collected, full access granted
+  HALTED     // payment failed after Razorpay retries — access blocked
+  CANCELLED  // cancelled by user or admin — access blocked
+  COMPLETED  // all billing cycles finished (for fixed-count plans)
+  EXPIRED    // first payment never received — access blocked
+}

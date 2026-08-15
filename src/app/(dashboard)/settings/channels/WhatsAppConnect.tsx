@@ -1,0 +1,568 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { Card, Badge, FormField, Input, Button } from "@/components/ui";
+import {
+  connectWhatsApp,
+  disconnectWhatsApp,
+  startGupshupOnboarding,
+  finishGupshupOnboarding,
+  refreshGupshupTemplateStatus,
+} from "./actions";
+
+export interface WaStatus {
+  phoneNumberId:      string;
+  displayPhoneNumber: string | null;
+  wabaId:             string | null;
+  mode:               string; // "cloud_api" | "coexistence"
+  templateLanguage:   string;
+  templates:          { leadReply?: string; followUp?: string; ownerAlert?: string } | null;
+  status:             string;
+  connectedAt:        string; // ISO
+  provider?:          string;          // "meta_cloud" | "gupshup"
+  /** Partner-provisioned Gupshup orgs only: "pending" | "approved" | "rejected".
+   *  null for meta_cloud AND for manually-connected Gupshup (own templates). */
+  templateStatus?:    string | null;
+  gupshupAppName?:      string | null;  // non-secret; prefills the edit form
+  gupshupSourceNumber?: string | null;  // non-secret; prefills the edit form
+}
+
+type View = "status" | "warning" | "form";
+
+const MODE_LABELS: Record<string, string> = {
+  cloud_api:    "New Cloud API number",
+  coexistence:  "Existing number (coexistence)",
+};
+
+export function WhatsAppConnect({
+  connected,
+  isAdmin,
+  gupshupAvailable = false,
+  targetOrgId,
+}: {
+  connected:        WaStatus | null;
+  isAdmin:          boolean;
+  gupshupAvailable?: boolean; // true when partner 1-click signup is configured server-side
+  /** Set when an agency is configuring one of ITS client businesses. Undefined
+   *  on a customer's own settings page — the server re-verifies either way. */
+  targetOrgId?:     string;
+}) {
+  const [view, setView] = useState<View>("status");
+
+  return (
+    <Card className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <span className="text-xl" aria-hidden>💬</span>
+          <p className="font-semibold text-sm text-ink">Your WhatsApp number</p>
+        </div>
+        <Badge variant={connected ? "active" : "unknown"}>
+          {connected ? "Connected" : "Not connected"}
+        </Badge>
+      </div>
+
+      <p className="text-xs text-gray-500 leading-relaxed">
+        Connect your own WhatsApp Business number so your leads are messaged <strong>from you</strong>,
+        not a shared Velolead number. Your access token is encrypted before it is stored.
+      </p>
+
+      {/* ── STATUS view ──────────────────────────────────────────────────── */}
+      {view === "status" && (
+        connected ? (
+          <ConnectedDetails
+            connected={connected}
+            isAdmin={isAdmin}
+            targetOrgId={targetOrgId}
+            onEdit={() => setView("warning")}
+          />
+        ) : (
+          <div className="space-y-3">
+            <p className="text-sm text-gray-500">No WhatsApp number connected for this organisation yet.</p>
+            {!isAdmin ? (
+              <p className="text-xs text-gray-400 italic">Only an admin can connect WhatsApp.</p>
+            ) : gupshupAvailable ? (
+              <OneClickConnect targetOrgId={targetOrgId} onManual={() => setView("warning")} />
+            ) : (
+              <Button variant="primary" onClick={() => setView("warning")}>Connect WhatsApp</Button>
+            )}
+          </div>
+        )
+      )}
+
+      {/* ── PRE-CONNECT WARNING view ─────────────────────────────────────── */}
+      {view === "warning" && (
+        <WarningStep onContinue={() => setView("form")} onCancel={() => setView("status")} />
+      )}
+
+      {/* ── FORM view ────────────────────────────────────────────────────── */}
+      {view === "form" && (
+        <ConnectForm
+          connected={connected}
+          targetOrgId={targetOrgId}
+          onDone={() => setView("status")}
+          onCancel={() => setView("status")}
+        />
+      )}
+    </Card>
+  );
+}
+
+// ── 1-click embedded signup (Gupshup partner) ─────────────────────────────────
+
+function OneClickConnect({ onManual, targetOrgId }: { onManual: () => void; targetOrgId?: string }) {
+  const [isPending, start] = useTransition();
+  const [opened, setOpened] = useState(false);
+  const [error, setError]   = useState<string | null>(null);
+
+  function handleStart() {
+    setError(null);
+    start(async () => {
+      const r = await startGupshupOnboarding(targetOrgId);
+      if (r.error || !r.url) { setError(r.error ?? "Could not start signup."); return; }
+      // Open Gupshup's embedded signup. The owner logs into Facebook + picks their
+      // WhatsApp number here; nothing sensitive passes through the browser.
+      window.open(r.url, "gupshup-signup", "width=600,height=820,noopener");
+      setOpened(true);
+    });
+  }
+
+  function handleFinish() {
+    setError(null);
+    start(async () => {
+      const r = await finishGupshupOnboarding(targetOrgId);
+      if (r.error) { setError(r.error); return; }
+      window.location.reload(); // server re-reads the now-connected account
+    });
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="px-3 py-2 bg-brand/5 border border-brand/20 rounded-lg text-xs text-gray-600 leading-relaxed">
+        Connect in a few clicks — sign in with Facebook and pick your WhatsApp number.
+        We handle the rest (number, templates, inbound replies). No tokens to copy.
+      </div>
+
+      {!opened ? (
+        <Button variant="primary" onClick={handleStart} loading={isPending}>
+          Connect WhatsApp (1-click)
+        </Button>
+      ) : (
+        <div className="space-y-2">
+          <p className="text-sm text-gray-600">
+            Finish the WhatsApp signup in the popup, then verify:
+          </p>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button variant="primary" onClick={handleFinish} loading={isPending}>
+              I’ve finished — verify
+            </Button>
+            <Button variant="ghost" size="sm" onClick={handleStart} disabled={isPending}>
+              Re-open signup
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={onManual}
+        disabled={isPending}
+        className="text-xs text-gray-400 hover:text-gray-600 underline underline-offset-2 disabled:opacity-50"
+      >
+        Advanced / connect manually
+      </button>
+
+      {error && <p className="text-sm text-hot">{error}</p>}
+    </div>
+  );
+}
+
+// ── Connected details + disconnect ────────────────────────────────────────────
+
+function ConnectedDetails({
+  connected,
+  isAdmin,
+  onEdit,
+  targetOrgId,
+}: {
+  connected: WaStatus;
+  isAdmin:   boolean;
+  onEdit:    () => void;
+  targetOrgId?: string;
+}) {
+  const [isPending, start] = useTransition();
+  const [error, setError]  = useState<string | null>(null);
+
+  function handleDisconnect() {
+    if (!confirm("Disconnect this WhatsApp number? Leads will fall back to the system number (or SMS/email) until you reconnect.")) return;
+    setError(null);
+    start(async () => {
+      const r = await disconnectWhatsApp(targetOrgId);
+      if (r.error) setError(r.error);
+    });
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <Detail label="Number leads see"  value={connected.displayPhoneNumber || "—"} />
+        <Detail
+          label={connected.provider === "gupshup" ? "Gupshup app" : "Phone Number ID"}
+          value={connected.gupshupAppName || connected.phoneNumberId}
+        />
+        <Detail label="Sending via"       value={connected.provider === "gupshup" ? "Gupshup" : "Meta Cloud API"} />
+        <Detail label="Template language" value={connected.templateLanguage} />
+        {connected.provider !== "gupshup" && (
+          <Detail label="Mode" value={MODE_LABELS[connected.mode] ?? connected.mode} />
+        )}
+        {connected.wabaId && <Detail label="WABA ID" value={connected.wabaId} />}
+      </div>
+
+      <div className="px-3 py-2 bg-green-50 border border-green-200 rounded-lg text-xs text-green-700">
+        ✓ Leads for this organisation are messaged from <strong>{connected.displayPhoneNumber || connected.phoneNumberId}</strong>.
+      </div>
+
+      {/* Only PARTNER-provisioned Gupshup orgs have a template approval state we can
+          poll. A manually-connected org owns its templates, so showing "pending"
+          there would be wrong AND its Refresh button would fail (no partner creds). */}
+      {connected.provider === "gupshup" && connected.templateStatus && (
+        <TemplateStatus status={connected.templateStatus} isAdmin={isAdmin} targetOrgId={targetOrgId} />
+      )}
+
+      {isAdmin && (
+        <div className="flex items-center gap-3 flex-wrap">
+          <Button variant="secondary" size="sm" onClick={onEdit} disabled={isPending}>Update credentials</Button>
+          <button
+            type="button"
+            onClick={handleDisconnect}
+            disabled={isPending}
+            className="px-2.5 py-1.5 text-xs font-bold text-hot bg-red-50 hover:bg-red-100 rounded-md transition-colors disabled:opacity-50"
+          >
+            {isPending ? "Disconnecting…" : "Disconnect"}
+          </button>
+          {error && <p className="text-sm text-hot">{error}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Gupshup template approval status + refresh ───────────────────────────────
+
+function TemplateStatus({ status, isAdmin, targetOrgId }: { status: string; isAdmin: boolean; targetOrgId?: string }) {
+  const [isPending, start] = useTransition();
+  const [current, setCurrent] = useState(status);
+  const [error, setError]     = useState<string | null>(null);
+
+  const s = current.toLowerCase();
+  const meta =
+    s === "approved"
+      ? { label: "Approved", cls: "bg-green-50 border-green-200 text-green-700", icon: "✓" }
+      : s === "rejected"
+      ? { label: "Rejected — retry", cls: "bg-red-50 border-red-200 text-hot", icon: "✕" }
+      : { label: "Pending approval", cls: "bg-amber-50 border-amber-200 text-amber-800", icon: "⏳" };
+
+  function handleRefresh() {
+    setError(null);
+    start(async () => {
+      const r = await refreshGupshupTemplateStatus(targetOrgId);
+      if (r.error) { setError(r.error); return; }
+      if (r.status) setCurrent(r.status);
+    });
+  }
+
+  return (
+    <div className={`px-3 py-2 border rounded-lg text-xs flex items-center justify-between gap-3 ${meta.cls}`}>
+      <span>
+        {meta.icon} Templates: <strong>{meta.label}</strong>
+        {s !== "approved" && <span className="block opacity-80">Auto-replies start once WhatsApp approves your templates (usually minutes).</span>}
+      </span>
+      {isAdmin && s !== "approved" && (
+        <button
+          type="button"
+          onClick={handleRefresh}
+          disabled={isPending}
+          className="shrink-0 px-2 py-1 font-bold rounded-md bg-white/60 hover:bg-white transition-colors disabled:opacity-50"
+        >
+          {isPending ? "Checking…" : "Refresh"}
+        </button>
+      )}
+      {error && <span className="text-hot">{error}</span>}
+    </div>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-0.5">{label}</p>
+      <p className="text-sm text-ink break-all">{value}</p>
+    </div>
+  );
+}
+
+// ── Pre-connect warning / explainer ───────────────────────────────────────────
+
+function WarningStep({ onContinue, onCancel }: { onContinue: () => void; onCancel: () => void }) {
+  return (
+    <div className="space-y-4">
+      <div className="px-4 py-3 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-900 leading-relaxed space-y-2">
+        <p className="font-semibold">⚠ Read this before connecting — it decides which number your leads see.</p>
+        <p>
+          <strong>This is the number every lead will be messaged from.</strong> Your auto-replies,
+          follow-ups, and the AI conversation all go out from this WhatsApp number, so pick the one
+          your customers should recognise.
+        </p>
+        <p>
+          <strong>“Existing number (coexistence)”</strong> — keep using your current WhatsApp Business
+          number. You and Velolead both send from the same number; your existing chats stay intact.
+          Choose this if your customers already know this number.
+        </p>
+        <p>
+          <strong>“New Cloud API number”</strong> — a fresh number dedicated to the WhatsApp Cloud API.
+          Choose this if you want automation on a separate line and don’t mind leads seeing a new number.
+        </p>
+        <p className="text-xs">
+          You’ll need your Phone Number ID and a WhatsApp access token from Meta’s WhatsApp API setup.
+          The token is encrypted before being saved and is never shown again.
+        </p>
+      </div>
+      <div className="flex items-center gap-3">
+        <Button variant="primary" onClick={onContinue}>I understand — continue</Button>
+        <Button variant="ghost" size="sm" onClick={onCancel}>Cancel</Button>
+      </div>
+    </div>
+  );
+}
+
+// ── Connect form ──────────────────────────────────────────────────────────────
+
+function ConnectForm({
+  connected,
+  onDone,
+  onCancel,
+  targetOrgId,
+}: {
+  connected: WaStatus | null;
+  onDone:    () => void;
+  onCancel:  () => void;
+  targetOrgId?: string;
+}) {
+  const isEdit = !!connected;
+  const [provider, setProvider]             = useState<"meta_cloud" | "gupshup">(
+    connected?.provider === "gupshup" ? "gupshup" : "meta_cloud",
+  );
+  const [phoneNumberId, setPhoneNumberId]   = useState(connected?.phoneNumberId ?? "");
+  const [wabaId, setWabaId]                 = useState(connected?.wabaId ?? "");
+  const [displayPhone, setDisplayPhone]     = useState(connected?.displayPhoneNumber ?? "");
+  const [accessToken, setAccessToken]       = useState("");
+  const [mode, setMode]                     = useState(connected?.mode ?? "cloud_api");
+  const [templateLanguage, setTemplateLang] = useState(connected?.templateLanguage ?? "en");
+  const [leadReply, setLeadReply]           = useState(connected?.templates?.leadReply ?? "");
+  const [followUp, setFollowUp]             = useState(connected?.templates?.followUp ?? "");
+  const [ownerAlert, setOwnerAlert]         = useState(connected?.templates?.ownerAlert ?? "");
+  // Gupshup-only
+  const [gsAppName, setGsAppName]           = useState(connected?.gupshupAppName ?? "");
+  const [gsSourceNumber, setGsSourceNumber] = useState(connected?.gupshupSourceNumber ?? "");
+
+  const [error, setError] = useState<string | null>(null);
+  const [isPending, start] = useTransition();
+
+  const isGupshup = provider === "gupshup";
+  // Switching provider on an existing connection needs a fresh credential — a Meta
+  // token is not a Gupshup API key, so the server rejects reusing the stored one.
+  const providerChanged = isEdit && (connected?.provider ?? "meta_cloud") !== provider;
+  const tokenRequired   = !isEdit || providerChanged;
+
+  const canSave = isGupshup
+    ? Boolean(gsAppName.trim() && gsSourceNumber.trim() && (!tokenRequired || accessToken.trim()))
+    : Boolean(phoneNumberId.trim() && (!tokenRequired || accessToken.trim()));
+
+  function handleSave() {
+    setError(null);
+    start(async () => {
+      const r = await connectWhatsApp({
+        provider,
+        phoneNumberId:       isGupshup ? undefined : phoneNumberId.trim(),
+        gupshupAppName:      isGupshup ? gsAppName.trim() : undefined,
+        gupshupSourceNumber: isGupshup ? gsSourceNumber.trim() : undefined,
+        wabaId:              wabaId.trim() || undefined,
+        displayPhoneNumber:  displayPhone.trim() || undefined,
+        accessToken:         accessToken.trim() || undefined,
+        mode,
+        templateLanguage:    templateLanguage.trim() || undefined,
+        templates: {
+          leadReply:  leadReply.trim() || undefined,
+          followUp:   followUp.trim() || undefined,
+          ownerAlert: ownerAlert.trim() || undefined,
+        },
+      }, targetOrgId);
+      if (r.error) { setError(r.error); return; }
+      onDone();
+    });
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* ── Provider ────────────────────────────────────────────────────────── */}
+      <fieldset className="space-y-2.5">
+        <legend className="text-sm font-semibold text-ink mb-1">How is your WhatsApp set up?</legend>
+        {([
+          {
+            v: "gupshup" as const,
+            title: "I have a Gupshup account",
+            desc: " — easiest. Sign up free at gupshup.io, onboard your number, paste your app name + API key here.",
+          },
+          {
+            v: "meta_cloud" as const,
+            title: "I use Meta WhatsApp Cloud API directly",
+            desc: " — you manage your own Meta app, Phone Number ID and permanent token.",
+          },
+        ]).map((p) => (
+          <label
+            key={p.v}
+            className="flex items-start gap-3 p-3 border border-border rounded-lg cursor-pointer hover:bg-canvas has-[:checked]:border-brand has-[:checked]:bg-brand/5 transition-colors"
+          >
+            <input
+              type="radio"
+              name="wa-provider"
+              value={p.v}
+              checked={provider === p.v}
+              onChange={() => setProvider(p.v)}
+              className="mt-0.5 w-4 h-4 accent-brand shrink-0"
+            />
+            <span className="text-sm">
+              <strong className="text-ink">{p.title}</strong>
+              <span className="text-gray-500">{p.desc}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+
+      {providerChanged && (
+        <p className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
+          You&apos;re switching provider — enter the credential for the new one. Your previous
+          token can&apos;t be reused.
+        </p>
+      )}
+
+      {/* Mode radio — Meta-specific concept (coexistence vs a fresh Cloud API number) */}
+      {!isGupshup && (
+        <fieldset className="space-y-2.5">
+          <legend className="text-sm font-semibold text-ink mb-1">Which number is this?</legend>
+          {(["coexistence", "cloud_api"] as const).map((m) => (
+            <label
+              key={m}
+              className="flex items-start gap-3 p-3 border border-border rounded-lg cursor-pointer hover:bg-canvas has-[:checked]:border-brand has-[:checked]:bg-brand/5 transition-colors"
+            >
+              <input
+                type="radio"
+                name="wa-mode"
+                value={m}
+                checked={mode === m}
+                onChange={() => setMode(m)}
+                className="mt-0.5 w-4 h-4 accent-brand shrink-0"
+              />
+              <span className="text-sm">
+                <strong className="text-ink">
+                  {m === "coexistence" ? "Keep my existing number" : "New Cloud API number"}
+                </strong>
+                <span className="text-gray-500">
+                  {m === "coexistence"
+                    ? " — your customers keep seeing the number they already know."
+                    : " — a fresh number dedicated to automation."}
+                </span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+
+      {/* ── Identity fields ─────────────────────────────────────────────────── */}
+      {isGupshup ? (
+        <>
+          <div className="px-3 py-2 bg-brand/5 border border-brand/20 rounded-lg text-xs text-gray-600 leading-relaxed">
+            Find these in your Gupshup dashboard → your WhatsApp app. The <strong>App Name</strong> is
+            what Gupshup sends us on every incoming message, so it must match exactly.
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FormField label="Gupshup App Name" htmlFor="gs-app" required hint="Exactly as shown in Gupshup (case-sensitive).">
+              <Input id="gs-app" value={gsAppName} onChange={(e) => setGsAppName(e.target.value)} placeholder="MyBusinessWA" maxLength={80} />
+            </FormField>
+            <FormField label="Your WhatsApp number" htmlFor="gs-src" required hint="Digits with country code, no +. e.g. 919876543210">
+              <Input id="gs-src" value={gsSourceNumber} onChange={(e) => setGsSourceNumber(e.target.value)} placeholder="919876543210" maxLength={20} inputMode="numeric" />
+            </FormField>
+          </div>
+        </>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <FormField label="Phone Number ID" htmlFor="wa-pnid" required hint="From Meta → WhatsApp → API Setup.">
+            <Input id="wa-pnid" value={phoneNumberId} onChange={(e) => setPhoneNumberId(e.target.value)} placeholder="123456789012345" maxLength={60} />
+          </FormField>
+          <FormField label="Display phone number" htmlFor="wa-display" hint="The number leads will see (for your reference).">
+            <Input id="wa-display" value={displayPhone} onChange={(e) => setDisplayPhone(e.target.value)} placeholder="+91 98765 43210" maxLength={40} />
+          </FormField>
+        </div>
+      )}
+
+      <FormField
+        label={isGupshup ? "Gupshup API key" : "WhatsApp access token"}
+        htmlFor="wa-token"
+        required={tokenRequired}
+        hint={
+          tokenRequired
+            ? "Encrypted before storage and never shown again."
+            : "Leave blank to keep your current credential. It is encrypted before storage."
+        }
+      >
+        <Input
+          id="wa-token"
+          type="password"
+          value={accessToken}
+          onChange={(e) => setAccessToken(e.target.value)}
+          placeholder={tokenRequired ? (isGupshup ? "sk_…" : "EAAG…") : "•••••••• (unchanged)"}
+          maxLength={4000}
+          autoComplete="off"
+        />
+      </FormField>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <FormField label="WABA ID (optional)" htmlFor="wa-waba">
+          <Input id="wa-waba" value={wabaId} onChange={(e) => setWabaId(e.target.value)} placeholder="987654321098765" maxLength={60} />
+        </FormField>
+        <FormField label="Template language" htmlFor="wa-lang" hint="e.g. en, en_US, hi.">
+          <Input id="wa-lang" value={templateLanguage} onChange={(e) => setTemplateLang(e.target.value)} placeholder="en" maxLength={20} />
+        </FormField>
+      </div>
+
+      <fieldset className="space-y-3 border border-border rounded-lg p-3">
+        <legend className="px-1 text-xs font-semibold text-gray-400 uppercase tracking-wide">
+          Approved template {isGupshup ? "IDs" : "names"} (optional)
+        </legend>
+        <p className="text-xs text-gray-400 -mt-1">
+          {isGupshup
+            ? "Paste each template's UUID from Gupshup. Leave blank to use the default names — Gupshup will only accept them if a template with that exact name exists on your app."
+            : "Leave blank to use the system defaults. Must match templates approved in your Meta account."}
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <FormField label="Lead reply">
+            <Input value={leadReply} onChange={(e) => setLeadReply(e.target.value)} placeholder={isGupshup ? "uuid…" : "velolead_lead_reply"} maxLength={100} />
+          </FormField>
+          <FormField label="Follow-up">
+            <Input value={followUp} onChange={(e) => setFollowUp(e.target.value)} placeholder={isGupshup ? "uuid…" : "velolead_follow_up"} maxLength={100} />
+          </FormField>
+          <FormField label="Owner alert">
+            <Input value={ownerAlert} onChange={(e) => setOwnerAlert(e.target.value)} placeholder={isGupshup ? "uuid…" : "velolead_owner_alert"} maxLength={100} />
+          </FormField>
+        </div>
+      </fieldset>
+
+      <div className="flex items-center gap-3 flex-wrap">
+        <Button variant="primary" onClick={handleSave} loading={isPending} disabled={!canSave}>
+          {isEdit ? "Save changes" : "Connect WhatsApp"}
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onCancel} disabled={isPending}>Cancel</Button>
+        {error && <p className="text-sm text-hot">{error}</p>}
+      </div>
+    </div>
+  );
+}

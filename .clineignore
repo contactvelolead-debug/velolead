@@ -1,0 +1,26 @@
+# Files AI coding extensions (Cline / Roo / similar) must NEVER read.
+#
+# These tools do NOT use .gitignore — they read this file. Without it, an agent
+# exploring the repo will happily open .env and send its contents to whichever
+# model provider is configured.
+#
+# .env holds TOKEN_ENCRYPTION_KEY, which decrypts EVERY customer's stored
+# WhatsApp access token. Leaking it is not "a key rotation" — it is a breach of
+# every tenant at once. Also in there: the DB password, Clerk secret, Anthropic
+# and Resend keys, REPORT_SECRET (forges any org's analytics link) and
+# INBOUND_REPLY_SECRET (lets anyone post fake leads).
+
+# ── Secrets ──────────────────────────────────────────────────────────────────
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# ── Noise that also wastes the model's context window ────────────────────────
+node_modules/
+.next/
+dist/
+build/
+coverage/
+*.log

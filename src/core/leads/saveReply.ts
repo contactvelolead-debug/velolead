@@ -1,0 +1,109 @@
+/**
+ * Shared handler for any inbound lead reply (WA, SMS, email).
+ *
+ * Reliability contract: called inside the webhook handler BEFORE returning 200.
+ * All DB writes are fast. The slow work (Claude classification) is enqueued.
+ *
+ * Idempotency: a duplicate delivery from the channel provider will create a
+ * duplicate Message row (acceptable — the AI sees extra context but doesn't break).
+ * If channelMessageId is stored in Message.metadata, the dashboard can de-duplicate.
+ */
+import { db } from "@/db/prisma";
+import { boss, bossReady } from "@/queue/boss";
+import { JOB_NAMES } from "@/queue/jobs";
+import { logger } from "@/lib/logger";
+
+export async function saveReply({
+  leadId,
+  orgId,
+  channel,
+  body,
+  channelMessageId,
+  skipQualify = false,
+}: {
+  leadId:            string;
+  orgId:             string;
+  channel:           string;  // "whatsapp" | "sms" | "email"
+  body:              string;
+  channelMessageId?: string;
+  /** Store the message but do NOT run AI qualification. Used when the inbound
+   *  screener judged the sender not to be a customer: we keep the message
+   *  visible so a wrong verdict is recoverable, while spending nothing on it. */
+  skipQualify?:      boolean;
+}): Promise<void> {
+  // Upsert Conversation — created on first outbound, but the lead might reply
+  // before the worker processes the initial job (race). Always safe to create.
+  const convo = await db.conversation.upsert({
+    where:  { leadId },
+    update: {},
+    create: { orgId, leadId },
+  });
+
+  await db.message.create({
+    data: {
+      orgId,
+      conversationId: convo.id,
+      direction:      "INBOUND",
+      channel,
+      body,
+      metadata: channelMessageId ? { channelMessageId } : undefined,
+    },
+  });
+
+  await db.event.create({
+    data: {
+      orgId,
+      leadId,
+      type: "REPLY_RECEIVED",
+      meta: { channel, length: body.length },
+    },
+  });
+
+  // Advance status → QUALIFYING (updateMany is idempotent on re-delivery).
+  //
+  // NEW is included as well as CONTACTED, for two real cases:
+  //   • a lead-initiated conversation (Click-to-WhatsApp / wa.me / QR) — we never
+  //     sent a first-contact template, so the lead never passed through CONTACTED
+  //     and would otherwise sit at NEW while the AI actively converses with them;
+  //   • the documented race where a lead replies before the worker runs.
+  // Terminal/owner-set statuses (QUALIFIED / CONVERTED / DISQUALIFIED) are untouched.
+  await db.lead.updateMany({
+    where: { id: leadId, status: { in: ["NEW", "CONTACTED"] } },
+    data:  { status: "QUALIFYING" },
+  });
+
+  // ── Cancel any pending follow-up steps ────────────────────────────────────
+  // The pg-boss jobs will still fire at their scheduled time but sendFollowUp
+  // sees cancelledAt IS NOT NULL and skips. No need to cancel the pg-boss jobs.
+  const cancelled = await db.followUpStep.updateMany({
+    where: { leadId, sentAt: null, cancelledAt: null },
+    data:  { cancelledAt: new Date() },
+  });
+
+  if (cancelled.count > 0) {
+    await db.event.create({
+      data: {
+        orgId,
+        leadId,
+        type: "FOLLOW_UP_CANCELLED",
+        meta: { cancelledSteps: cancelled.count, reason: "lead_replied", channel },
+      },
+    });
+    logger.info({ leadId, cancelledSteps: cancelled.count }, "Follow-up sequence cancelled — lead replied");
+  }
+
+  if (skipQualify) {
+    logger.info({ leadId, channel }, "Reply saved — qualification skipped (screened as non-enquiry)");
+    return;
+  }
+
+  // Enqueue AI classification
+  await bossReady;
+  await boss.send(JOB_NAMES.QUALIFY_LEAD, { leadId }, {
+    retryLimit:   3,
+    retryDelay:   15,
+    retryBackoff: true,
+  });
+
+  logger.info({ leadId, channel }, "Reply saved → qualify-lead enqueued");
+}

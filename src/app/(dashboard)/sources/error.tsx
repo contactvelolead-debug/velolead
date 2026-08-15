@@ -1,0 +1,6 @@
+"use client";
+import { ErrorState } from "@/components/ui";
+
+export default function SourcesError({ reset }: { error: Error; reset: () => void }) {
+  return <ErrorState title="Couldn't load sources" description="Something went wrong loading your connected sources." onRetry={reset} />;
+}
