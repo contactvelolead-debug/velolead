@@ -1,20 +1,25 @@
 # Render Blueprint for Velolead.
-# One WEB service (Next.js) + one BACKGROUND WORKER (lead pipeline). Both share the
-# Supabase Postgres DB (the pg-boss queue lives in Postgres — no Redis needed).
 #
-# DEPLOY: Render Dashboard → New → Blueprint → pick this repo. Render creates both
-# services and PROMPTS for every `sync: false` variable during creation.
-#
-# ── Why secrets are NOT in the env group ─────────────────────────────────────
-# Render's spec: "You can't apply `sync: false` to environment variables defined in
-# an environment group. If you do this, Render IGNORES the environment variable."
-# An earlier version of this file put every secret in the group with sync:false —
-# Render flagged the Blueprint and would have silently dropped all of them.
-#
-# So: the GROUP holds only literal, non-secret values shared by both services.
-# Secrets are declared on the WEB service with `sync: false` (Render asks for them),
-# and the WORKER pulls the same values with `fromService` — so each secret is typed
-# ONCE, not twice, and the two services can never drift apart.
+# ╔══════════════════════════════════════════════════════════════════════════╗
+# ║  CURRENTLY IN "PHASE 1 — FREE TESTING" MODE                              ║
+# ║                                                                          ║
+# ║  Web runs on Render's FREE tier and the background worker is NOT here —  ║
+# ║  you run it on your own machine with `npm run worker`. Render asks for a  ║
+# ║  card the moment a Blueprint contains any paid instance, and it does not  ║
+# ║  offer a free instance type for background workers at all, so this is the ║
+# ║  only ₹0 shape.                                                          ║
+# ║                                                                          ║
+# ║  This works because the queue lives in Postgres. pg-boss coordinates      ║
+# ║  through the database, so the worker does not care WHERE it runs — your   ║
+# ║  laptop and Render's web service talk through Supabase either way.        ║
+# ║                                                                          ║
+# ║  WHAT FREE COSTS YOU: the web service sleeps after 15 minutes idle and    ║
+# ║  takes 30–60s to wake. Inbound webhooks must answer in under 2s, so a     ║
+# ║  lead arriving while it sleeps is LOST. Fine while you are the only one   ║
+# ║  testing. NOT acceptable once a real customer's leads depend on it.       ║
+# ║                                                                          ║
+# ║  → TO GO LIVE (Phase 2), see "SWITCHING TO PAID" at the bottom.           ║
+# ╚══════════════════════════════════════════════════════════════════════════╝
 #
 # ⚠️ BEFORE THE FIRST BOOT — the app REFUSES to start in production unless these are set:
 #   • TOKEN_ENCRYPTION_KEY — exactly 64 hex chars, NOT all-zeros. Generate:
@@ -27,13 +32,18 @@
 # Schema is already applied to the shared DB, so NO migration runs on deploy. Apply
 # any future schema change manually via `prisma db execute` (never migrate deploy /
 # db push — see the project's baselined-migrations history).
+#
+# ── Why secrets are NOT in the env group ─────────────────────────────────────
+# Render's spec: "You can't apply `sync: false` to environment variables defined in
+# an environment group. If you do this, Render IGNORES the environment variable."
+# So the GROUP holds only literal, non-secret values; secrets sit on the service
+# with `sync: false`, and Render prompts for them at creation time.
 
 # ── Shared, non-secret values ────────────────────────────────────────────────
 # Only literal `value:` entries belong here. Never `sync: false` (see note above).
 envVarGroups:
   - name: velolead-env
     envVars:
-      # Clerk routing — where the sign-in/up pages live.
       - key: NEXT_PUBLIC_CLERK_SIGN_IN_URL
         value: /sign-in
       - key: NEXT_PUBLIC_CLERK_SIGN_UP_URL
@@ -43,34 +53,29 @@ envVarGroups:
       # A brand-new signup goes to onboarding, not an empty leads list.
       - key: NEXT_PUBLIC_CLERK_AFTER_SIGN_UP_URL
         value: /onboarding
-      # Deployment tag shown in Sentry.
       - key: SENTRY_ENVIRONMENT
         value: production
       # Domain shown on per-org lead-forwarding addresses (leads-<key>@THIS).
       # Display only — routing matches the "leads-<key>" prefix on ANY domain.
       - key: INBOUND_EMAIL_DOMAIN
         value: inbound.velolead.in
-      # pg-boss concurrency per lead-job handler. Explicit so nobody adds the key
-      # in the dashboard and leaves it blank.
+      # pg-boss concurrency per lead-job handler.
       - key: WORKER_TEAM_SIZE
         value: "15"
-      # Gupshup partner API base — override only for sandbox testing.
       - key: GUPSHUP_PARTNER_API_BASE
         value: https://partner.gupshup.io/partner
-      # BCP-47 code matching the approved template language.
       - key: WHATSAPP_TEMPLATE_LANGUAGE
         value: en
-      # NOTE: ALLOW_CROSS_ORG_INBOUND_FALLBACK is deliberately ABSENT. It is DEV
-      # ONLY — in production it lets an inbound WhatsApp reply from an unrecognised
-      # business number attach to the WRONG tenant, and the app now refuses to boot
-      # if it is set. Never add it here.
+      # NOTE: ALLOW_CROSS_ORG_INBOUND_FALLBACK is deliberately ABSENT. In production
+      # it lets an inbound WhatsApp reply from an unrecognised business number attach
+      # to the WRONG tenant, and the app now refuses to boot if it is set.
 
 services:
   # ── Web app (Next.js) ───────────────────────────────────────────────────────
   - type: web
     name: velolead-web
     runtime: node
-    plan: starter            # paid: stays warm (no cold starts) — important for webhooks
+    plan: free               # PHASE 2: change to `starter` (sleeps otherwise)
     region: singapore        # closest Render region to India
     # --include=dev so build-time deps (typescript, tailwind, prisma CLI) are installed
     buildCommand: npm install --include=dev && npm run build
@@ -78,11 +83,10 @@ services:
     healthCheckPath: /api/health
     envVars:
       - fromGroup: velolead-env
-      # ── Render will PROMPT for each of these during Blueprint creation ───────
-      # Database. DIRECT_URL is required for the BUILD, not just runtime:
-      # prisma/schema.prisma declares directUrl, and `prisma generate` (our
-      # postinstall) resolves it — without it BOTH services fail to build with
-      # "P1012: Environment variable not found: DIRECT_URL".
+      # ── Render PROMPTS for each of these during Blueprint creation ───────────
+      # DIRECT_URL is required for the BUILD, not just runtime: prisma/schema.prisma
+      # declares directUrl and `prisma generate` (our postinstall) resolves it —
+      # without it the build fails with "P1012: Environment variable not found".
       - key: DATABASE_URL
         sync: false
       - key: DIRECT_URL
@@ -113,46 +117,59 @@ services:
         sync: false
       - key: SALESPERSON_ALERT_EMAIL
         sync: false
-      # Blank = console-only logging. Fill it before real customers.
       - key: SENTRY_DSN
         sync: false
 
-  # ── Background worker (lead pipeline — pg-boss jobs) ────────────────────────
-  # Every secret is pulled from the web service, so it is entered exactly once and
-  # the two services can never hold different values for the same key.
-  - type: worker
-    name: velolead-worker
-    runtime: node
-    plan: starter            # workers need a paid instance; keep it always-on
-    region: singapore
-    # --include=dev so the postinstall `prisma generate` (prisma CLI is a devDep) runs
-    buildCommand: npm install --include=dev
-    startCommand: npm run start:worker
-    envVars:
-      - fromGroup: velolead-env
-      - key: DATABASE_URL
-        fromService: { type: web, name: velolead-web, envVarKey: DATABASE_URL }
-      - key: DIRECT_URL
-        fromService: { type: web, name: velolead-web, envVarKey: DIRECT_URL }
-      - key: NEXT_PUBLIC_APP_URL
-        fromService: { type: web, name: velolead-web, envVarKey: NEXT_PUBLIC_APP_URL }
-      - key: TOKEN_ENCRYPTION_KEY
-        fromService: { type: web, name: velolead-web, envVarKey: TOKEN_ENCRYPTION_KEY }
-      - key: REPORT_SECRET
-        fromService: { type: web, name: velolead-web, envVarKey: REPORT_SECRET }
-      - key: INBOUND_REPLY_SECRET
-        fromService: { type: web, name: velolead-web, envVarKey: INBOUND_REPLY_SECRET }
-      - key: ANTHROPIC_API_KEY
-        fromService: { type: web, name: velolead-web, envVarKey: ANTHROPIC_API_KEY }
-      - key: NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
-        fromService: { type: web, name: velolead-web, envVarKey: NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }
-      - key: CLERK_SECRET_KEY
-        fromService: { type: web, name: velolead-web, envVarKey: CLERK_SECRET_KEY }
-      - key: RESEND_API_KEY
-        fromService: { type: web, name: velolead-web, envVarKey: RESEND_API_KEY }
-      - key: RESEND_FROM_EMAIL
-        fromService: { type: web, name: velolead-web, envVarKey: RESEND_FROM_EMAIL }
-      - key: SALESPERSON_ALERT_EMAIL
-        fromService: { type: web, name: velolead-web, envVarKey: SALESPERSON_ALERT_EMAIL }
-      - key: SENTRY_DSN
-        fromService: { type: web, name: velolead-web, envVarKey: SENTRY_DSN }
+# ╔══════════════════════════════════════════════════════════════════════════╗
+# ║  SWITCHING TO PAID (Phase 2) — do this the day your first agency pays     ║
+# ║                                                                          ║
+# ║  1. Add a card in Render (Billing).                                      ║
+# ║  2. Above: change the web service's `plan: free` → `plan: starter`.       ║
+# ║  3. Uncomment the worker block below.                                    ║
+# ║  4. git commit + push. Render syncs the Blueprint and creates the worker. ║
+# ║  5. Stop the worker on your laptop — Render runs it now.                  ║
+# ║  6. Check /api/health/worker returns 200 before trusting it.              ║
+# ║                                                                          ║
+# ║  Cost: ~$7/mo web + ~$7/mo worker ≈ ₹1,200/mo. One agency at ₹9,999       ║
+# ║  covers it eight times over.                                             ║
+# ║                                                                          ║
+# ║  The worker below re-uses every secret from the web service via           ║
+# ║  `fromService`, so nothing is typed twice and the two cannot drift.       ║
+# ╚══════════════════════════════════════════════════════════════════════════╝
+#
+#  - type: worker
+#    name: velolead-worker
+#    runtime: node
+#    plan: starter            # workers have no free instance type
+#    region: singapore
+#    # --include=dev so the postinstall `prisma generate` (a devDep) runs
+#    buildCommand: npm install --include=dev
+#    startCommand: npm run start:worker
+#    envVars:
+#      - fromGroup: velolead-env
+#      - key: DATABASE_URL
+#        fromService: { type: web, name: velolead-web, envVarKey: DATABASE_URL }
+#      - key: DIRECT_URL
+#        fromService: { type: web, name: velolead-web, envVarKey: DIRECT_URL }
+#      - key: NEXT_PUBLIC_APP_URL
+#        fromService: { type: web, name: velolead-web, envVarKey: NEXT_PUBLIC_APP_URL }
+#      - key: TOKEN_ENCRYPTION_KEY
+#        fromService: { type: web, name: velolead-web, envVarKey: TOKEN_ENCRYPTION_KEY }
+#      - key: REPORT_SECRET
+#        fromService: { type: web, name: velolead-web, envVarKey: REPORT_SECRET }
+#      - key: INBOUND_REPLY_SECRET
+#        fromService: { type: web, name: velolead-web, envVarKey: INBOUND_REPLY_SECRET }
+#      - key: ANTHROPIC_API_KEY
+#        fromService: { type: web, name: velolead-web, envVarKey: ANTHROPIC_API_KEY }
+#      - key: NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+#        fromService: { type: web, name: velolead-web, envVarKey: NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }
+#      - key: CLERK_SECRET_KEY
+#        fromService: { type: web, name: velolead-web, envVarKey: CLERK_SECRET_KEY }
+#      - key: RESEND_API_KEY
+#        fromService: { type: web, name: velolead-web, envVarKey: RESEND_API_KEY }
+#      - key: RESEND_FROM_EMAIL
+#        fromService: { type: web, name: velolead-web, envVarKey: RESEND_FROM_EMAIL }
+#      - key: SALESPERSON_ALERT_EMAIL
+#        fromService: { type: web, name: velolead-web, envVarKey: SALESPERSON_ALERT_EMAIL }
+#      - key: SENTRY_DSN
+#        fromService: { type: web, name: velolead-web, envVarKey: SENTRY_DSN }
