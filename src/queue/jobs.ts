@@ -5,8 +5,11 @@ export const JOB_NAMES = {
   HANDLE_NEW_LEAD:    "handle-new-lead",
   FETCH_META_LEAD:    "fetch-meta-lead",
   QUALIFY_LEAD:       "qualify-lead",
-  // (no "alert-salesperson" job: alertSalesperson() is called directly from
-  //  qualifyLead for HOT leads — there was never a producer or a worker handler.)
+  // alertSalesperson() is still called DIRECTLY from qualifyLead (fast path — the
+  // owner must hear about a HOT lead in seconds). This job exists only as the
+  // retry lane for when that direct call fails: the lead's own reply must never
+  // be held hostage to the owner's alert channel being broken.
+  ALERT_OWNER:        "alert-owner",
   PROCESS_OWNER_CMD:  "process-owner-cmd",  // owner WhatsApp command → status change or relay
   NUDGE_OWNER:        "nudge-owner",         // re-ping owner about a HOT lead until they handle it
   POLL_INDIAMART:     "poll-indiamart",      // scheduled every 30 min by worker startup
@@ -32,6 +35,7 @@ export interface HandleNewLeadPayload    {
 }
 export interface FetchMetaLeadPayload    { leadgenId: string; pageId: string; formId?: string }
 export interface QualifyLeadPayload      { leadId:    string }
+export interface AlertOwnerPayload       { leadId:    string }
 export interface NudgeOwnerPayload       { leadId:    string; attempt: number }
 export interface SendFollowUpPayload     { followUpStepId: string }
 

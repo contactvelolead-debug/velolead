@@ -22,6 +22,8 @@ import { proposeAppointment } from "@/core/pipeline/proposeAppointment";
 import { confirmAppointment } from "@/core/pipeline/confirmAppointment";
 import { sendWAText } from "@/messaging/whatsapp/sendWaText";
 import { getLeadUsage } from "@/core/billing/usage";
+import { boss, bossReady } from "@/queue/boss";
+import { JOB_NAMES } from "@/queue/jobs";
 import { logger } from "@/lib/logger";
 
 const CLASS_TO_SCORE: Record<"hot" | "warm" | "cold", LeadScore> = {
@@ -175,7 +177,25 @@ export async function qualifyLead({ leadId }: { leadId: string }): Promise<void>
   // alertSalesperson has its own ALERTED-event idempotency guard.
   let offeredSlots = false;
   if (result.class === "hot") {
-    await alertSalesperson({ leadId });
+    // NON-NEGOTIABLE: the owner's alert channel being broken must NEVER stop us
+    // replying to the lead. A Resend rejection or a WhatsApp blip used to throw
+    // here, failing the whole qualify-lead job — so the CUSTOMER got silence and
+    // every retry re-ran classification. The alert is retried on its own lane
+    // instead (idempotent via the ALERTED event); the conversation continues.
+    try {
+      await alertSalesperson({ leadId });
+    } catch (err) {
+      logger.error({ leadId, err: String(err) }, "qualifyLead: owner alert failed — retrying on alert-owner, lead reply continues");
+      await db.event.create({
+        data: { orgId: lead.orgId, leadId, type: "FAILED", meta: { step: "owner_alert", error: String(err) } },
+      });
+      try {
+        await bossReady;
+        await boss.send(JOB_NAMES.ALERT_OWNER, { leadId }, { startAfter: 30 });
+      } catch (enqueueErr) {
+        logger.error({ leadId, err: String(enqueueErr) }, "qualifyLead: could not enqueue alert-owner retry");
+      }
+    }
 
     // ── Flow A: lock the time at the yes-moment ─────────────────────────────
     // HOT already means "ready to proceed, asking for a demo/visit/quote", so it

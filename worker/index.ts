@@ -13,6 +13,7 @@ import type {
   HandleNewLeadPayload,
   FetchMetaLeadPayload,
   QualifyLeadPayload,
+  AlertOwnerPayload,
   ProcessOwnerCmdPayload,
   NudgeOwnerPayload,
   SendFollowUpPayload,
@@ -24,6 +25,7 @@ import { handleNewLead }        from "@/core/pipeline/handleNewLead";
 import { qualifyLead }          from "@/core/pipeline/qualifyLead";
 import { processOwnerCommand }  from "@/core/pipeline/processOwnerCommand";
 import { nudgeOwner }           from "@/core/pipeline/nudgeOwner";
+import { alertSalesperson }     from "@/core/pipeline/alertSalesperson";
 import { fetchLeadFromGraph, GraphTokenError } from "@/sources/meta/fetchLeadFromGraph";
 import { ingestLead }           from "@/core/leads/ingestLead";
 import { pollAllIndiaMart }     from "@/sources/indiamart/pollIndiaMart";
@@ -170,6 +172,22 @@ async function main() {
       logger.info({ jobId: job.id, leadId }, "✓ process-owner-cmd complete");
     } catch (err) {
       reportError(err, { job: "process-owner-cmd", jobId: job.id, leadId });
+      throw err;
+    }
+  });
+
+  // ── alert-owner ───────────────────────────────────────────────────────────
+  // Retry lane for a HOT-lead owner alert whose direct call failed inside
+  // qualifyLead (WhatsApp blip, email provider rejection). Idempotent: it
+  // no-ops if an ALERTED event already exists, so retries can never double-ping.
+  await boss.work<AlertOwnerPayload>(JOB_NAMES.ALERT_OWNER, LEAD_JOB_OPTS, async (job) => {
+    const { leadId } = job.data;
+    logger.info({ jobId: job.id, leadId }, "→ alert-owner (retry lane)");
+    try {
+      await alertSalesperson({ leadId });
+      logger.info({ jobId: job.id, leadId }, "✓ alert-owner complete");
+    } catch (err) {
+      reportError(err, { job: "alert-owner", jobId: job.id, leadId });
       throw err;
     }
   });
