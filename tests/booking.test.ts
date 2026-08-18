@@ -381,6 +381,59 @@ test("FetchTimeoutError names the endpoint but never leaks the query string", as
   assert.match(new FetchTimeoutError("not a url", 500).message, /not a url/);
 });
 
+// ── Lead name sanitising ─────────────────────────────────────────────────────
+// A WhatsApp profile name is whatever the sender typed. Interpolated straight
+// into a greeting it produced "Namaste ....!" — the first thing a paying
+// customer's lead sees. Rejecting must stay conservative: a real short or
+// unusual name must never be discarded.
+
+test("junk names never reach a greeting", async () => {
+  const { cleanLeadName } = await import("../src/core/leads/leadName");
+
+  // The one that actually shipped.
+  assert.equal(cleanLeadName("...."), null);
+
+  for (const junk of ["", "   ", ".", "-", "..", "!!!", "N/A", "n/a", "NA",
+                      "null", "undefined", "Unknown", "test", "Customer", "guest"]) {
+    assert.equal(cleanLeadName(junk), null, `"${junk}" must not be greeted by name`);
+  }
+});
+
+test("real names survive, and only the first is used", async () => {
+  const { cleanLeadName } = await import("../src/core/leads/leadName");
+
+  assert.equal(cleanLeadName("Rahul"), "Rahul");
+  assert.equal(cleanLeadName("Rahul Kumar Sharma"), "Rahul");   // "Namaste Rahul!", not the full name
+  assert.equal(cleanLeadName("  Priya  "), "Priya");
+  assert.equal(cleanLeadName("....Rahul"), "Rahul");            // junk stripped, name kept
+  assert.equal(cleanLeadName("Rahul!!!"), "Rahul");
+  assert.equal(cleanLeadName("अनुराग"), "अनुराग");                // Devanagari must survive
+  assert.equal(cleanLeadName("José"), "José");                  // accents must survive
+  assert.equal(cleanLeadName("O'Brien"), "O'Brien");
+});
+
+test("template greeting falls back to an honorific, never an empty placeholder", async () => {
+  const { templateGreetingName } = await import("../src/core/leads/leadName");
+
+  // An approved WhatsApp template has a fixed placeholder count, so {{1}} cannot
+  // be blank — "Namaste ji!" reads naturally where "Namaste !" does not.
+  assert.equal(templateGreetingName("...."), "ji");
+  assert.equal(templateGreetingName(null), "ji");
+  assert.equal(templateGreetingName("Rahul"), "Rahul");
+  assert.equal(templateGreetingName(null, "Lead"), "Lead");
+});
+
+test("a junk name is dropped from the booking offer, not printed", async () => {
+  const { buildOfferMessage } = await import("../src/core/pipeline/proposeAppointment");
+
+  const junk = buildOfferMessage("....", ["aaj 7:00 PM"], "HINGLISH");
+  assert.ok(!junk.includes("...."), "junk name must not appear");
+  assert.match(junk, /^Perfect! Chaliye/);
+
+  const real = buildOfferMessage("Rahul Sharma", ["aaj 7:00 PM"], "HINGLISH");
+  assert.match(real, /^Perfect Rahul!/);
+});
+
 // ── Owner cancel command ─────────────────────────────────────────────────────
 // Safety invariant #4: the AI can lock a time without the owner, so the owner
 // must be able to unlock it with one word.

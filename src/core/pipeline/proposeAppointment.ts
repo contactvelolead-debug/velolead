@@ -21,6 +21,7 @@ import { resolveBookingConfig } from "@/core/org/bookingConfig";
 import { generateSlots, formatSlotLabel } from "@/core/booking/generateSlots";
 import { loadSlotUsage } from "@/core/booking/capacity";
 import { isOptedOut } from "@/core/leads/optOut";
+import { cleanLeadName } from "@/core/leads/leadName";
 import { BOOKING_LOCK_NAMESPACE, bookingSlotLockKey } from "@/queue/withCronLock";
 import { sendWAText } from "@/messaging/whatsapp/sendWaText";
 import type { WhatsAppSendCreds } from "@/messaging/whatsapp/waCreds";
@@ -52,7 +53,7 @@ export function buildOfferMessage(
   labels:   string[],
   language: OrgLanguage,
 ): string {
-  const name = leadName?.trim().split(/\s+/)[0] || null;
+  const name = cleanLeadName(leadName);
 
   if (language === "EN") {
     const lines = [

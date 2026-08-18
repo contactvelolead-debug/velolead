@@ -21,6 +21,7 @@ import { resolveBookingConfig } from "@/core/org/bookingConfig";
 import { formatSlotLabel, formatSlotLabelEn, generateSlots } from "@/core/booking/generateSlots";
 import { countSlotHolders, countDayConfirmed, loadSlotUsage } from "@/core/booking/capacity";
 import { parseSlotChoice } from "@/ai/slotChoiceParser";
+import { cleanLeadName, templateGreetingName } from "@/core/leads/leadName";
 import { BOOKING_LOCK_NAMESPACE, bookingSlotLockKey } from "@/queue/withCronLock";
 import { sendWAText } from "@/messaging/whatsapp/sendWaText";
 import { getProvider } from "@/messaging/whatsapp/providers";
@@ -61,7 +62,7 @@ export function buildConfirmationMessage(
   label:    string,
   language: OrgLanguage,
 ): string {
-  const name = leadName?.trim().split(/\s+/)[0] || null;
+  const name = cleanLeadName(leadName);
   if (language === "EN") {
     return `✅ Confirmed${name ? `, ${name}` : ""} — ${label}. We'll contact you then. Reply here if you need to change it.`;
   }
@@ -107,7 +108,7 @@ async function notifyOwnerBooked(
   if (!ownerPhone) return null;
 
   const label   = formatSlotLabelEn(slot, now);
-  const who     = lead.name ?? "Lead";
+  const who     = cleanLeadName(lead.name) ?? "Lead";
   const viewUrl = `${env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "")}/leads/${lead.id}`;
 
   const text =
@@ -129,7 +130,7 @@ async function notifyOwnerBooked(
     ? pickTemplate(waCreds, "appointmentConfirmed") || "velolead_appointment_confirmed"
     : pickTemplate(waCreds, "ownerAlert") || env.WHATSAPP_OWNER_TEMPLATE_NAME || "velolead_owner_alert";
   const bodyParams = useBooking
-    ? [who, label]
+    ? [templateGreetingName(lead.name, who), label]
     : [who, lead.phone ?? "—", `📅 Confirmed — ${label}`, viewUrl];
 
   try {

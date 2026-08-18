@@ -17,6 +17,7 @@
 import { db } from "@/db/prisma";
 import { resolveChannel } from "@/messaging";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
+import { cleanLeadName } from "@/core/leads/leadName";
 import { isOptedOut } from "@/core/leads/optOut";
 import { pickTemplate } from "@/messaging/whatsapp/waCreds";
 import { getDefaultTemplate, renderTemplate } from "@/messaging/whatsapp/defaultTemplates";
@@ -41,7 +42,8 @@ const REMINDER_TEMPLATES: ((name: string | null) => string)[] = [
 function buildReminderBody(stepIndex: number, leadName: string | null, customMsg?: string): string {
   if (customMsg) return customMsg;
   const fn = REMINDER_TEMPLATES[Math.min(stepIndex, REMINDER_TEMPLATES.length - 1)];
-  return fn(leadName);
+  // Junk profile names ("....", "N/A") must not reach the customer.
+  return fn(cleanLeadName(leadName));
 }
 
 export async function sendFollowUp({ followUpStepId }: { followUpStepId: string }): Promise<void> {

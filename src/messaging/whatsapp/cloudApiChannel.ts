@@ -27,6 +27,7 @@ import { env } from "@/lib/env";
 import type { MessageChannel, SendOptions, SendResult } from "../MessageChannel";
 import { resolveWaTransport, pickTemplate } from "./waCreds";
 import { getDefaultTemplate, renderTemplate } from "./defaultTemplates";
+import { templateGreetingName } from "@/core/leads/leadName";
 import { getProvider, MetaWhatsAppError } from "./providers";
 
 // Phone normalisation — WhatsApp expects digits only, WITH country code, no +
@@ -54,7 +55,9 @@ export const whatsappChannel: MessageChannel = {
       || "velolead_lead_reply";
     const usingOverride    = Boolean(templateOverride);
     const templateLanguage = transport.templateLanguage;
-    const leadName         = to.name ?? "there";
+    // Junk profile names ("....", "N/A") would render "Namaste ....!" as the
+    // very first thing a customer sees. Fall back to a neutral honorific.
+    const leadName         = templateGreetingName(to.name);
     const phone            = normaliseForWA(to.phone);
 
     // Send via the org's resolved provider (Meta Cloud API today). The transport

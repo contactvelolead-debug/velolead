@@ -22,6 +22,7 @@ import { db } from "@/db/prisma";
 import { resolveNudgeConfig, isQuietHour, nextAllowedSendTime } from "@/core/org/nudgeConfig";
 import { formatSlotLabel } from "@/core/booking/generateSlots";
 import { isOptedOut } from "@/core/leads/optOut";
+import { cleanLeadName, templateGreetingName } from "@/core/leads/leadName";
 import { sendWAText } from "@/messaging/whatsapp/sendWaText";
 import { getProvider } from "@/messaging/whatsapp/providers";
 import { resolveWaTransport, pickTemplate, bookingTemplatesApproved } from "@/messaging/whatsapp/waCreds";
@@ -32,7 +33,7 @@ import { logger } from "@/lib/logger";
 import type { OrgLanguage } from "@prisma/client";
 
 function buildReminderText(name: string | null, label: string, language: OrgLanguage): string {
-  const first = name?.trim().split(/\s+/)[0] || null;
+  const first = cleanLeadName(name);
   if (language === "EN") return `⏰ Reminder${first ? `, ${first}` : ""} — we're speaking ${label}. See you then!`;
   if (language === "HI") return `⏰ याद दिला दें${first ? `, ${first}` : ""} — ${label} बात होनी है। मिलते हैं!`;
   return `⏰ Reminder${first ? `, ${first}` : ""} — aapka time ${label} par set hai. Milte hain!`;
@@ -116,7 +117,7 @@ export async function sendAppointmentReminder({
           to:           waPhone,
           templateName: pickTemplate(waCreds, "appointmentReminder") || "velolead_appointment_reminder",
           language:     transport.templateLanguage,
-          bodyParams:   [lead.name ?? "—", label],
+          bodyParams:   [templateGreetingName(lead.name), label],
         });
         via = "template";
       } catch (err) {
