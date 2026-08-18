@@ -38,8 +38,11 @@ warm = genuine interest in becoming a customer, but no near-term action yet. Thi
        features, availability, options) that show real intent even with no stated urgency.
        "Tell me more" about a concrete need is WARM, not cold. A distant timeline alone
        NEVER makes a lead cold.
-cold = no genuine intent to buy. Mark cold only on POSITIVE evidence: explicit refusal or
-       withdrawal, out of market (already bought / already has it), wrong contact, someone
+cold = no genuine intent to buy, OR intent this business cannot serve. Mark cold only on
+       POSITIVE evidence: explicit refusal or withdrawal, out of market (already bought /
+       already has it), OUTSIDE THE SERVICE AREA OR ELIGIBILITY stated above (a keen buyer
+       in a city this business does not cover is still cold — alerting the owner to a lead
+       they cannot serve wastes the one interruption they trust), wrong contact, someone
        selling TO us, a job seeker, research with no intent to transact, spam, nonsense, or
        a contentless acknowledgement.
 
@@ -69,7 +72,8 @@ EXAMPLES (reply → class):
   "k"  /  "👍"                                   -> cold  (acknowledgement, zero content)
   "Galat number hai"                            -> cold  (wrong contact)
   "Free trial hi karna hai, join nahi karunga"  -> cold  (refuses to become a customer)
-  "Maine last month doosri jagah book kar liya" -> cold  (out of market)`;
+  "Maine last month doosri jagah book kar liya" -> cold  (out of market)
+  "Bahut interested hoon, par main Kolkata mein" -> cold  (outside the stated service area)`;
 
 export function buildClassifySystemPrompt(
   language: OrgLanguage,

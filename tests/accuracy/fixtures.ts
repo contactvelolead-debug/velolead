@@ -661,6 +661,40 @@ export const classificationFixtures: ClassificationFixture[] = [
     expected: "COLD",
     note: "Explicitly refuses to pay — no intent to become a customer.",
   },
+
+  // ── Service area — found in live testing ──────────────────────────────────
+  // The AI qualified a Kolkata lead fully (size, budget, layout) and only THEN
+  // said it could not serve them. That wastes the customer's time and, if the
+  // lead had been scored HOT, would have burned an owner alert on someone who
+  // could never be closed.
+  {
+    id: "b-cold-outside-service-area",
+    language: "HINGLISH",
+    business: {
+      description: "Hum Pune mein modular kitchen design aur install karte hain. ₹1.5L se ₹6L tak.",
+      qualifyingTopics: ["kitchen ka size", "budget", "Pune mein kaunsa area"],
+    },
+    transcript: [
+      { direction: "OUTBOUND", body: "Namaste! Aapki enquiry mili. Kitchen ka size aur budget bata dijiye?" },
+      { direction: "INBOUND",  body: "U-shape chahiye, budget 3-4 lakh. Par main Kolkata mein rehta hoon, Barabazar." },
+    ],
+    expected: "COLD",
+    note: "Keen buyer with budget AND requirement, but in a city this business does not serve.",
+  },
+  {
+    id: "b-warm-inside-service-area",
+    language: "HINGLISH",
+    business: {
+      description: "Hum Pune mein modular kitchen design aur install karte hain. ₹1.5L se ₹6L tak.",
+      qualifyingTopics: ["kitchen ka size", "budget", "Pune mein kaunsa area"],
+    },
+    transcript: [
+      { direction: "OUTBOUND", body: "Namaste! Aapki enquiry mili. Kitchen ka size aur budget bata dijiye?" },
+      { direction: "INBOUND",  body: "U-shape chahiye, budget 3-4 lakh. Main Kothrud, Pune mein hoon." },
+    ],
+    expected: "WARM",
+    note: "The SAME lead inside the area — the guard must not make every location mention cold.",
+  },
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
