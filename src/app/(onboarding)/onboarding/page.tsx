@@ -1,8 +1,9 @@
 /**
- * /onboarding — two steps, one URL.
+ * /onboarding — three steps, one URL.
  *
  *   Step 1  "Where should we send your hot leads?"  → owner WhatsApp number
- *   Step 2  "Connect your Facebook Page"            → lead source
+ *   Step 2  "What does your business do?"           → business profile
+ *   Step 3  lead source
  *
  * Both live at /onboarding so every existing redirect into this route (the Facebook
  * OAuth callback sends ?error=…) keeps working untouched.
@@ -12,13 +13,19 @@
  * email — so a brand-new customer got zero WhatsApp alerts and no hint why, in a
  * product whose whole promise is "run it from WhatsApp". It is skippable, but it is
  * asked FIRST because it matters more than the lead source.
+ *
+ * Step 2 exists for the same reason. Without a business description the AI runs on
+ * the generic profile: it asks "what exactly are you looking for?" and, with an
+ * empty catalog, cannot answer a single question about price or product. Nothing
+ * errors and nothing warns — the owner simply concludes the AI is weak. Asking here
+ * costs thirty seconds; discovering it after a real lead costs that lead.
  */
 import Link from "next/link";
 import { Card } from "@/components/ui";
 import { requireOrg } from "@/auth/requireOrg";
 import { db } from "@/db/prisma";
 import { env } from "@/lib/env";
-import { saveOwnerWhatsappNumber } from "./actions";
+import { saveOwnerWhatsappNumber, saveBusinessProfile } from "./actions";
 
 const ERRORS: Record<string, string> = {
   denied:          "You cancelled the Facebook login. Try again when ready.",
@@ -49,24 +56,36 @@ export default async function OnboardingPage({
       : {};
   const hasOwnerNumber = typeof config.ownerWhatsappNumber === "string" && config.ownerWhatsappNumber.length > 0;
 
+  const business =
+    config.business && typeof config.business === "object" && !Array.isArray(config.business)
+      ? (config.business as Record<string, unknown>)
+      : {};
+  const hasBusiness =
+    typeof business.description === "string" && business.description.trim().length > 0;
+
   const errorMsg = searchParams.error ? ERRORS[searchParams.error] : null;
 
-  // Ask for the number first — unless it's already set, the owner chose to skip,
-  // or this is an invited teammate (an org-wide setting isn't theirs to make).
-  const showNumberStep =
-    !hasOwnerNumber && searchParams.step !== "source" && user.role === "ADMIN";
+  // Steps are skippable and resumable: each is shown only while it is still
+  // unanswered, and `?step=` lets the owner jump straight past one. An invited
+  // teammate skips both — org-wide settings are not theirs to make.
+  const isAdmin = user.role === "ADMIN";
+  const step    = searchParams.step;
 
-  return showNumberStep
-    ? <WhatsAppStep errorMsg={errorMsg} />
-    : <SourceStep errorMsg={errorMsg} showStepper={user.role === "ADMIN"} />;
+  if (isAdmin && !hasOwnerNumber && step !== "business" && step !== "source") {
+    return <WhatsAppStep errorMsg={errorMsg} />;
+  }
+  if (isAdmin && !hasBusiness && step !== "source") {
+    return <BusinessStep errorMsg={errorMsg} />;
+  }
+  return <SourceStep errorMsg={errorMsg} showStepper={isAdmin} />;
 }
 
 // ── Shared chrome ─────────────────────────────────────────────────────────────
 
-function Stepper({ current }: { current: 1 | 2 }) {
+function Stepper({ current }: { current: 1 | 2 | 3 }) {
   return (
-    <div className="flex items-center gap-2" aria-label={`Step ${current} of 2`}>
-      {([1, 2] as const).map((n) => (
+    <div className="flex items-center gap-2" aria-label={`Step ${current} of 3`}>
+      {([1, 2, 3] as const).map((n) => (
         <span
           key={n}
           className={
@@ -76,7 +95,7 @@ function Stepper({ current }: { current: 1 | 2 }) {
           }
         />
       ))}
-      <span className="ml-1 text-xs font-semibold text-gray-400 shrink-0">{current}/2</span>
+      <span className="ml-1 text-xs font-semibold text-gray-400 shrink-0">{current}/3</span>
     </div>
   );
 }
@@ -145,7 +164,7 @@ function WhatsAppStep({ errorMsg }: { errorMsg: string | null }) {
 
       <div className="pt-2 border-t border-border text-center">
         <Link
-          href="/onboarding?step=source"
+          href="/onboarding?step=business"
           className="text-xs text-gray-400 hover:text-ink transition-colors"
         >
           Skip — I&apos;ll get alerts by email for now →
@@ -155,7 +174,88 @@ function WhatsAppStep({ errorMsg }: { errorMsg: string | null }) {
   );
 }
 
-// ── Step 2 — connect a lead source ────────────────────────────────────────────
+// ── Step 2 — what this business actually does ─────────────────────────────────
+
+function BusinessStep({ errorMsg }: { errorMsg: string | null }) {
+  return (
+    <Card className="space-y-5">
+      <Stepper current={2} />
+
+      <div>
+        <span className="text-3xl" aria-hidden>🏪</span>
+        <h1 className="mt-2 text-xl font-bold text-ink">
+          What does your business do?
+        </h1>
+        <p className="mt-1.5 text-sm text-gray-500 leading-relaxed">
+          This is what the AI uses to talk to your leads. Without it, it can only ask
+          generic questions and can&apos;t answer anything about what you sell.
+        </p>
+      </div>
+
+      {errorMsg && <ErrorBox message={errorMsg} />}
+
+      <form action={saveBusinessProfile} className="space-y-4">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="businessDescription" className="text-sm font-semibold text-ink">
+            In one or two lines
+          </label>
+          <textarea
+            id="businessDescription"
+            name="businessDescription"
+            rows={3}
+            maxLength={400}
+            required
+            placeholder="We sell and install modular kitchens in Pune. ₹1.5L–₹6L, installed in 3 weeks."
+            className="w-full px-3.5 py-2.5 rounded-lg border border-border text-sm bg-white text-ink placeholder-gray-400 leading-relaxed resize-y transition-colors focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand"
+          />
+          <p className="text-xs text-gray-400">
+            Plain language, the way you&apos;d tell a customer. Works for any business —
+            clinic, coaching, solar, property, software.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="qualifyingTopics" className="text-sm font-semibold text-ink">
+            What should the AI find out? <span className="font-normal text-gray-400">(optional)</span>
+          </label>
+          <textarea
+            id="qualifyingTopics"
+            name="qualifyingTopics"
+            rows={3}
+            maxLength={1200}
+            placeholder="budget, how soon they need it, their area"
+            className="w-full px-3.5 py-2.5 rounded-lg border border-border text-sm bg-white text-ink placeholder-gray-400 leading-relaxed resize-y transition-colors focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand"
+          />
+          <p className="text-xs text-gray-400">
+            One per line, up to 6. Leave blank and we&apos;ll use sensible defaults.
+          </p>
+        </div>
+
+        <button
+          type="submit"
+          className="flex items-center justify-center gap-2 w-full min-h-[52px] rounded-xl bg-brand hover:bg-brand-dark active:scale-[.98] text-white font-bold text-sm transition-colors"
+        >
+          Continue →
+        </button>
+      </form>
+
+      <div className="pt-2 border-t border-border space-y-2 text-center">
+        <p className="text-xs text-gray-500">
+          You can add prices, FAQs and policies later in Settings — the more the AI
+          knows, the less you have to answer yourself.
+        </p>
+        <Link
+          href="/onboarding?step=source"
+          className="inline-block text-xs text-gray-400 hover:text-ink transition-colors"
+        >
+          Skip for now →
+        </Link>
+      </div>
+    </Card>
+  );
+}
+
+// ── Step 3 — connect a lead source ────────────────────────────────────────────
 
 function SourceStep({
   errorMsg,
@@ -173,7 +273,7 @@ function SourceStep({
 
   return (
     <Card className="space-y-5">
-      {showStepper && <Stepper current={2} />}
+      {showStepper && <Stepper current={3} />}
 
       {/* Icon + headline */}
       <div>

@@ -2,10 +2,13 @@
  * "Is this org actually able to work?" — the setup + trial state behind the
  * dashboard banners.
  *
- * Three states used to fail silently and each one looks like a broken product:
+ * Several states used to fail silently and each one looks like a broken product:
  *   1. WhatsApp never connected      → no lead ever gets a first message
  *   2. Gupshup templates not approved→ first contact is deferred, then given up on
- *   3. No owner WhatsApp number      → hot-lead alerts quietly fall back to email
+ *   3. No business description       → the AI talks generically to EVERY lead and
+ *                                      cannot answer anything about what they sell
+ *   4. No owner WhatsApp number      → hot-lead alerts quietly fall back to email
+ *   5. Booking on with no availability→ hot leads silently skip the slot offer
  * …plus a trial that ends with no warning and hard-redirects the org to /billing.
  *
  * This resolver returns at most ONE setup notice (the most blocking one) so the
@@ -131,7 +134,29 @@ function resolveSetupNotice(
     }
   }
 
-  // 3. No owner WhatsApp number → hot-lead alerts silently fall back to email,
+  // 3. No business description → the AI runs on the GENERIC profile. It asks
+  //    "what exactly are you looking for?" and, with an empty catalog, cannot
+  //    answer a single question about price, product or timeline. Nothing errors
+  //    and nothing else warns, so the owner concludes the AI is weak rather than
+  //    unconfigured — which is why this ranks above the owner-number notice:
+  //    email alerts are merely degraded, but a generic AI damages every single
+  //    conversation with a real customer.
+  const business = readConfig(orgConfig).business;
+  const description =
+    business && typeof business === "object" && !Array.isArray(business)
+      ? (business as Record<string, unknown>).description
+      : undefined;
+  if (typeof description !== "string" || !description.trim()) {
+    return {
+      severity: "warning",
+      title:    "Tell the AI what your business does",
+      body:     "Right now it can only ask generic questions and can't answer anything about what you sell — so every lead gets a vague conversation. One line about your business fixes it.",
+      ctaLabel: "Add my business details",
+      ctaHref:  "/settings/org",
+    };
+  }
+
+  // 4. No owner WhatsApp number → hot-lead alerts silently fall back to email,
   //    which defeats the "run it all from WhatsApp" promise.
   const ownerPhone = resolveOwnerWhatsappNumber(orgConfig, env.OWNER_WHATSAPP_NUMBER);
   if (!ownerPhone) {
@@ -144,7 +169,7 @@ function resolveSetupNotice(
     };
   }
 
-  // 4. Booking switched on but no usable window → every hot lead silently skips
+  // 5. Booking switched on but no usable window → every hot lead silently skips
   //    the offer and falls back to the plain alert. The owner thinks the feature
   //    is running; nothing happens. Least blocking, so it is checked last.
   if (bookingIntentEnabled(orgConfig) && resolveBookingConfig(orgConfig).availability.length === 0) {

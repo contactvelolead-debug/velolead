@@ -62,3 +62,78 @@ export async function saveOwnerWhatsappNumber(formData: FormData): Promise<void>
   revalidatePath("/settings/org");
   redirect("/onboarding?step=source");
 }
+
+/**
+ * Onboarding step 2: what this business actually does.
+ *
+ * Without it every AI message falls back to the generic profile — the assistant
+ * asks "what exactly are you looking for?" and, with an empty catalog, cannot
+ * answer a single question about price, product or timeline. The pipeline
+ * "works", so nothing errors and nothing warns; the owner just concludes the AI
+ * is weak. That is the most expensive kind of failure because it is invisible.
+ *
+ * Asked during onboarding rather than left to Settings, because a new owner has
+ * no reason to visit Settings before their first lead arrives — and by then the
+ * generic conversation has already happened.
+ *
+ * Writes the SAME config.business keys as updateOrgSettings and MERGES, so an
+ * org that already has FAQs, policies or a category keeps them.
+ */
+const businessSchema = z.object({
+  businessDescription: z.string().max(400),
+  qualifyingTopics:    z.string().max(1200),
+});
+
+/** Matches MAX_QUALIFYING_TOPICS in core/org/businessProfile.ts. */
+const MAX_TOPICS = 6;
+
+export async function saveBusinessProfile(formData: FormData): Promise<void> {
+  let orgId: string;
+  try {
+    ({ orgId } = await requireAdmin()); // org-wide setting — admins only
+  } catch (err) {
+    if (err instanceof AdminRequiredError) redirect("/onboarding?step=source");
+    throw err;
+  }
+
+  const parsed = businessSchema.safeParse({
+    businessDescription: formData.get("businessDescription") ?? "",
+    qualifyingTopics:    formData.get("qualifyingTopics") ?? "",
+  });
+
+  const description = parsed.success ? parsed.data.businessDescription.trim() : "";
+  const topics = parsed.success
+    ? parsed.data.qualifyingTopics.split("\n").map((t) => t.trim()).filter(Boolean).slice(0, MAX_TOPICS)
+    : [];
+
+  // Blank is allowed — this step is skippable, and a blank submit means "skip".
+  // Only write when there is something to write, so skipping never clears an
+  // existing profile.
+  if (description || topics.length) {
+    const existing = await db.organization.findUnique({
+      where:  { id: orgId },
+      select: { config: true },
+    });
+    const config =
+      existing?.config && typeof existing.config === "object" && !Array.isArray(existing.config)
+        ? { ...(existing.config as Record<string, unknown>) }
+        : {};
+
+    const business =
+      config.business && typeof config.business === "object" && !Array.isArray(config.business)
+        ? { ...(config.business as Record<string, unknown>) }
+        : {};
+
+    if (description) business.description = description;
+    if (topics.length) business.qualifyingTopics = topics;
+    config.business = business;
+
+    await db.organization.update({
+      where: { id: orgId },
+      data:  { config: config as Prisma.InputJsonValue },
+    });
+  }
+
+  revalidatePath("/settings/org");
+  redirect("/onboarding?step=source");
+}
