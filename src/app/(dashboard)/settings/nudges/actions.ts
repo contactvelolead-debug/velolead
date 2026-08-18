@@ -17,7 +17,6 @@ import { z } from "zod";
 import { AdminRequiredError } from "@/auth/requireAdmin";
 import { requireManagedOrg, ManagedOrgAccessError } from "@/auth/requireManagedOrg";
 import { db } from "@/db/prisma";
-import { DEFAULT_NUDGE } from "@/core/org/nudgeConfig";
 
 const schema = z.object({
   enabled:         z.boolean(),
@@ -75,5 +74,7 @@ export async function saveNudgeConfig(
   return { ok: true };
 }
 
-/** Defaults surfaced to the form so the UI and the resolver never disagree. */
-export const NUDGE_DEFAULTS = DEFAULT_NUDGE;
+// NOTE: no non-async exports here. A "use server" module may only export async
+// functions — a constant would be silently swapped for a server-reference proxy
+// on the client and blow up at render. The page reads DEFAULT_NUDGE straight
+// from @/core/org/nudgeConfig instead.

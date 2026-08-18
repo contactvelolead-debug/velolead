@@ -26,8 +26,9 @@ import { z } from "zod";
 import { AdminRequiredError } from "@/auth/requireAdmin";
 import { requireManagedOrg, ManagedOrgAccessError } from "@/auth/requireManagedOrg";
 import { db } from "@/db/prisma";
+// Imported, never re-exported: a "use server" module may only export async functions.
+import { OFFERING_KINDS } from "./offeringKinds";
 
-export const OFFERING_KINDS = ["product", "service", "course", "package", "other"] as const;
 
 type ActionResult = { ok?: boolean; error?: string; id?: string };
 

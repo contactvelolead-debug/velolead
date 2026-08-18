@@ -3,7 +3,8 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Card, FormField, Input, Textarea, Select, Toggle, Button, EmptyState } from "@/components/ui";
-import { createOffering, updateOffering, deleteOffering, OFFERING_KINDS } from "./actions";
+import { createOffering, updateOffering, deleteOffering } from "./actions";
+import { OFFERING_KINDS } from "./offeringKinds";
 
 interface Offering {
   id:          string;
