@@ -22,6 +22,17 @@ function statusBadge(configured: boolean): { label: string; variant: BadgeVarian
 export default async function ChannelsPage() {
   const { orgId, user } = await requireOrg();
 
+  // The per-org Gupshup callback URL. Shown so the owner can COPY it instead of
+  // assembling it — and so we never have to hand out a shared secret, which
+  // could be replayed against another tenant.
+  const org = await db.organization.findUnique({
+    where:  { id: orgId },
+    select: { ingestKey: true },
+  });
+  const inboundCallbackUrl = org
+    ? `${env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "")}/api/webhooks/gupshup/${org.ingestKey}`
+    : "";
+
   // Per-org WhatsApp account (org-scoped). NEVER select the encrypted token — only
   // non-secret fields are sent to the client for status display.
   const account = await db.whatsAppAccount.findUnique({
@@ -85,7 +96,12 @@ export default async function ChannelsPage() {
       />
 
       {/* ── Per-org WhatsApp connect (the org's OWN number) ──────────────── */}
-      <WhatsAppConnect connected={connected} isAdmin={isAdmin} gupshupAvailable={isGupshupOnboardingConfigured()} />
+      <WhatsAppConnect
+        connected={connected}
+        isAdmin={isAdmin}
+        gupshupAvailable={isGupshupOnboardingConfigured()}
+        inboundCallbackUrl={inboundCallbackUrl}
+      />
 
       <div className="px-4 py-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-700 leading-relaxed">
         Email credentials below are managed via server environment variables.

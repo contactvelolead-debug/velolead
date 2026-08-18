@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Card, Badge, FormField, Input, Button } from "@/components/ui";
+import { Card, Badge, FormField, Input, Button, CopyField } from "@/components/ui";
 import {
   connectWhatsApp,
   disconnectWhatsApp,
@@ -39,6 +39,7 @@ export function WhatsAppConnect({
   isAdmin,
   gupshupAvailable = false,
   targetOrgId,
+  inboundCallbackUrl,
 }: {
   connected:        WaStatus | null;
   isAdmin:          boolean;
@@ -46,6 +47,9 @@ export function WhatsAppConnect({
   /** Set when an agency is configuring one of ITS client businesses. Undefined
    *  on a customer's own settings page — the server re-verifies either way. */
   targetOrgId?:     string;
+  /** This org's OWN Gupshup callback URL. Carries the per-org ingestKey, so it is
+   *  safe to show to this owner and useless to anyone else. */
+  inboundCallbackUrl?: string;
 }) {
   const [view, setView] = useState<View>("status");
 
@@ -99,6 +103,7 @@ export function WhatsAppConnect({
         <ConnectForm
           connected={connected}
           targetOrgId={targetOrgId}
+          inboundCallbackUrl={inboundCallbackUrl}
           onDone={() => setView("status")}
           onCancel={() => setView("status")}
         />
@@ -341,11 +346,13 @@ function ConnectForm({
   onDone,
   onCancel,
   targetOrgId,
+  inboundCallbackUrl,
 }: {
   connected: WaStatus | null;
   onDone:    () => void;
   onCancel:  () => void;
   targetOrgId?: string;
+  inboundCallbackUrl?: string;
 }) {
   const isEdit = !!connected;
   const [provider, setProvider]             = useState<"meta_cloud" | "gupshup">(
@@ -491,6 +498,20 @@ function ConnectForm({
             ]}
             footer="Nothing here needs Meta approval. Gupshup's self-serve tier has no monthly fee — you pay only per message."
           />
+          {inboundCallbackUrl && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2">
+              <p className="text-xs font-semibold text-amber-800">
+                ⚠️ Also paste this into Gupshup → Webhooks → Callback URL
+              </p>
+              <p className="text-xs text-amber-700 leading-relaxed">
+                Without it, messages you SEND will work but replies from your leads
+                will never reach you — so nothing is ever qualified and you get no
+                alerts. This link is unique to your business; don&apos;t share it.
+              </p>
+              <CopyField value={inboundCallbackUrl} mono />
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField label="Gupshup App Name" htmlFor="gs-app" required hint="Exactly as shown in Gupshup (case-sensitive).">
               <Input id="gs-app" value={gsAppName} onChange={(e) => setGsAppName(e.target.value)} placeholder="MyBusinessWA" maxLength={80} />
