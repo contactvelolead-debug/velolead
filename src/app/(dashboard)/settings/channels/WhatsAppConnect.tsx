@@ -480,10 +480,17 @@ function ConnectForm({
       {/* ── Identity fields ─────────────────────────────────────────────────── */}
       {isGupshup ? (
         <>
-          <div className="px-3 py-2 bg-brand/5 border border-brand/20 rounded-lg text-xs text-gray-600 leading-relaxed">
-            Find these in your Gupshup dashboard → your WhatsApp app. The <strong>App Name</strong> is
-            what Gupshup sends us on every incoming message, so it must match exactly.
-          </div>
+          <SetupGuide
+            title="Where do I find these?"
+            steps={[
+              <>Sign in at <strong>gupshup.io</strong> → <strong>Dashboard</strong>.</>,
+              <>Open your WhatsApp app (or create one and onboard your number first).</>,
+              <>The <strong>App Name</strong> is the name shown at the top of that app. Copy it exactly — Gupshup sends this on every incoming message, and it is how we know the message is yours.</>,
+              <>Click <strong>API Key</strong> (or Access&nbsp;Key) → <strong>Copy</strong>. This is your Gupshup API key below.</>,
+              <>Your <strong>WhatsApp number</strong> is the number onboarded on that app — digits only, with country code, no <code>+</code>.</>,
+            ]}
+            footer="Nothing here needs Meta approval. Gupshup's self-serve tier has no monthly fee — you pay only per message."
+          />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField label="Gupshup App Name" htmlFor="gs-app" required hint="Exactly as shown in Gupshup (case-sensitive).">
               <Input id="gs-app" value={gsAppName} onChange={(e) => setGsAppName(e.target.value)} placeholder="MyBusinessWA" maxLength={80} />
@@ -494,14 +501,27 @@ function ConnectForm({
           </div>
         </>
       ) : (
+        <>
+        <SetupGuide
+          title="Where do I find these?"
+          steps={[
+            <>Go to <strong>developers.facebook.com</strong> → <strong>My Apps</strong> → open your app (create a <strong>Business</strong> app and add the <strong>WhatsApp</strong> product if you have none).</>,
+            <>In the left menu open <strong>WhatsApp → API Setup</strong>.</>,
+            <>In the <strong>&ldquo;Send and receive messages&rdquo;</strong> box, copy <strong>Phone number ID</strong>. It is a long number like <code>123456789012345</code> — <strong>not</strong> the phone number itself.</>,
+            <>On the same box copy the <strong>access token</strong> (starts with <code>EAA…</code>) into the field below.</>,
+            <>Still on that box, open the <strong>&ldquo;To&rdquo;</strong> dropdown → <strong>Manage phone number list</strong> → add the number you want to test with and verify the OTP.</>,
+          ]}
+          footer="A temporary token expires in 24 hours. For a number you keep, generate a permanent System User token in Meta Business Settings → System Users."
+        />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <FormField label="Phone Number ID" htmlFor="wa-pnid" required hint="From Meta → WhatsApp → API Setup.">
+          <FormField label="Phone Number ID" htmlFor="wa-pnid" required hint="A long number, not the phone number. Meta → WhatsApp → API Setup.">
             <Input id="wa-pnid" value={phoneNumberId} onChange={(e) => setPhoneNumberId(e.target.value)} placeholder="123456789012345" maxLength={60} />
           </FormField>
           <FormField label="Display phone number" htmlFor="wa-display" hint="The number leads will see (for your reference).">
             <Input id="wa-display" value={displayPhone} onChange={(e) => setDisplayPhone(e.target.value)} placeholder="+91 98765 43210" maxLength={40} />
           </FormField>
         </div>
+        </>
       )}
 
       <FormField
@@ -564,5 +584,52 @@ function ConnectForm({
         {error && <p className="text-sm text-hot">{error}</p>}
       </div>
     </div>
+  );
+}
+
+/**
+ * Collapsible "where do I find these?" walkthrough.
+ *
+ * The fields below used to carry one-line hints like "From Meta → WhatsApp →
+ * API Setup". That is enough for someone who has seen the screen before and
+ * useless to everyone else — and connecting WhatsApp is the single step that
+ * gates the entire product. A business owner who stalls here never sends a lead
+ * and never finds out whether Velolead works.
+ *
+ * Collapsed by default so it never clutters the form for a repeat visit.
+ */
+function SetupGuide({
+  title,
+  steps,
+  footer,
+}: {
+  title:   string;
+  steps:   React.ReactNode[];
+  footer?: string;
+}) {
+  return (
+    <details className="group rounded-lg border border-brand/20 bg-brand/5">
+      <summary className="flex cursor-pointer items-center gap-2 px-3 py-2.5 text-xs font-semibold text-brand list-none">
+        <span className="transition-transform group-open:rotate-90" aria-hidden>▸</span>
+        {title}
+      </summary>
+      <div className="px-3 pb-3 pt-0.5">
+        <ol className="space-y-2">
+          {steps.map((step, i) => (
+            <li key={i} className="flex gap-2.5 text-xs text-gray-600 leading-relaxed">
+              <span className="mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-brand/15 text-[10px] font-bold text-brand">
+                {i + 1}
+              </span>
+              <span>{step}</span>
+            </li>
+          ))}
+        </ol>
+        {footer && (
+          <p className="mt-2.5 border-t border-brand/15 pt-2 text-xs text-gray-500 leading-relaxed">
+            {footer}
+          </p>
+        )}
+      </div>
+    </details>
   );
 }
