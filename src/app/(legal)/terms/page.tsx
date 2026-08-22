@@ -2,7 +2,7 @@ export const metadata = { title: "Terms of Service — Velolead" };
 
 // NOTE: Practical starting template, not legal advice. Have a lawyer review.
 export default function TermsPage() {
-  const updated = "4 June 2026";
+  const updated = "22 August 2026";
   return (
     <article className="max-w-none space-y-5 text-sm leading-relaxed text-gray-700">
       <div>
@@ -25,7 +25,8 @@ export default function TermsPage() {
         <ul className="list-disc pl-5 space-y-1">
           <li>Plans are billed monthly or yearly via Razorpay; access requires an active subscription.</li>
           <li>Plan limits (e.g. monthly lead volume, team seats) are enforced. Over a lead cap, automated outreach pauses but your leads are still captured.</li>
-          <li>You may cancel anytime; access continues to the end of the paid period. Fees already paid are non-refundable except where required by law.</li>
+          <li>Every new organisation gets a 10-day free trial. No card is required to start it.</li>
+          <li>You may cancel anytime; access continues to the end of the paid period. See our <a href="/refund" className="text-brand hover:underline">Refund &amp; Cancellation Policy</a> for when money is returned.</li>
         </ul>
       </Section>
 
@@ -44,7 +45,38 @@ export default function TermsPage() {
         </p>
       </Section>
 
-      <Section title="5. Availability &amp; liability">
+      <Section title="5. Personal data — who is responsible for what">
+        <p>
+          Your leads&apos; personal data belongs to you and to them, never to us. Under
+          India&apos;s Digital Personal Data Protection Act, 2023:
+        </p>
+        <ul className="list-disc pl-5 space-y-1">
+          <li>
+            <strong>You are the Data Fiduciary.</strong> You decide who is contacted and why,
+            and you are responsible for having a lawful basis and notice/consent for it.
+          </li>
+          <li>
+            <strong>We are your Data Processor.</strong> We process that data only to run the
+            service, and only on your instructions.
+          </li>
+        </ul>
+        <p>These terms are the written contract required between the two roles. We undertake to:</p>
+        <ul className="list-disc pl-5 space-y-1">
+          <li>process lead data <strong>only</strong> to deliver Velolead to you — never to sell it, rent it, market to your leads on our own behalf, or train our own models on it;</li>
+          <li>keep it strictly segregated per organisation, so no other customer can reach it;</li>
+          <li>encrypt access tokens at rest and restrict staff access to what operating the service requires;</li>
+          <li>use only the sub-processors listed in our <a href="/privacy" className="text-brand hover:underline">Privacy Policy</a>, and remain answerable to you for them;</li>
+          <li>notify you <strong>without undue delay</strong>, and in any case within 72 hours of becoming aware, of a personal-data breach affecting your data;</li>
+          <li>help you respond to a data-principal request (access, correction, erasure) that reaches you about data held in Velolead;</li>
+          <li>let you export your data at any time, and delete your organisation&apos;s data on request or within 90 days of your account closing.</li>
+        </ul>
+        <p>
+          AI qualification is performed by our model provider strictly as a
+          sub-processor for generating your replies and classifications.
+        </p>
+      </Section>
+
+      <Section title="6. Availability &amp; liability">
         <p>
           The service is provided &quot;as is&quot;. We work hard on reliability but do not
           guarantee uninterrupted service. To the extent permitted by law, our liability
@@ -52,10 +84,10 @@ export default function TermsPage() {
         </p>
       </Section>
 
-      <Section title="6. Changes &amp; contact">
+      <Section title="7. Changes &amp; contact">
         <p>
           We may update these terms; material changes will be notified in-app or by email.
-          Questions: <a href="mailto:support@velolead.in" className="text-brand hover:underline">support@velolead.in</a>.
+          Questions: <a href="mailto:support@velolead.in" className="text-brand hover:underline">support@velolead.in</a>, or see <a href="/contact" className="text-brand hover:underline">Contact Us</a>.
         </p>
       </Section>
     </article>

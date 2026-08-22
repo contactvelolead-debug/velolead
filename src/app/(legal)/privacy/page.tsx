@@ -3,7 +3,7 @@ export const metadata = { title: "Privacy Policy — Velolead" };
 // NOTE: This is a practical starting template, not legal advice. Have a lawyer
 // review before relying on it for Razorpay/Meta activation.
 export default function PrivacyPage() {
-  const updated = "4 June 2026";
+  const updated = "22 August 2026";
   return (
     <article className="prose-sm max-w-none space-y-5 text-sm leading-relaxed text-gray-700">
       <div>
@@ -14,6 +14,16 @@ export default function PrivacyPage() {
       <p>
         Velolead (&quot;we&quot;, &quot;us&quot;) provides a lead-response and CRM service for
         businesses in India. This policy explains what data we process and why.
+      </p>
+
+      <p className="rounded-md border border-border bg-canvas p-3">
+        <strong>Two kinds of people appear in this policy.</strong> If you are a{" "}
+        <strong>business using Velolead</strong>, we hold your account data and act as your
+        service provider. If you are a <strong>customer who enquired with such a business</strong>,
+        that business decides how your data is used — we only process it on their
+        instructions. Under the Digital Personal Data Protection Act, 2023 they are the
+        Data Fiduciary and we are their Data Processor. Requests about your enquiry should
+        go to the business you contacted.
       </p>
 
       <Section title="1. Information we process">
@@ -36,12 +46,20 @@ export default function PrivacyPage() {
       <Section title="3. Sub-processors">
         <p>We share data only with the providers needed to run the service:</p>
         <ul className="list-disc pl-5 space-y-1">
-          <li>Clerk (authentication)</li>
-          <li>Anthropic (AI lead qualification)</li>
-          <li>Meta / WhatsApp Cloud API, MSG91 (SMS), Resend (email) — messaging</li>
-          <li>Razorpay (payments)</li>
-          <li>Our cloud host and PostgreSQL database</li>
+          <li>Clerk — authentication</li>
+          <li>Anthropic — AI lead qualification and reply drafting</li>
+          <li>Gupshup and Meta / WhatsApp Cloud API — WhatsApp messaging</li>
+          <li>MSG91 — SMS</li>
+          <li>Resend — email</li>
+          <li>Razorpay — payments</li>
+          <li>Render — application hosting</li>
+          <li>Supabase — managed PostgreSQL database</li>
         </ul>
+        <p>
+          We do not sell or rent personal data, we do not share it for advertising, and we
+          do not use your lead data to train AI models. Some sub-processors operate
+          outside India; transfers are made only as permitted by applicable law.
+        </p>
       </Section>
 
       <Section title="4. Data retention">
@@ -55,7 +73,13 @@ export default function PrivacyPage() {
       <Section title="5. Security">
         <p>
           Access tokens are encrypted at rest, secrets are stored only in server
-          environment variables, and all access is scoped to your organisation.
+          environment variables, and all access is scoped to your organisation — a query
+          can never cross from one customer&apos;s data into another&apos;s.
+        </p>
+        <p>
+          If a breach affects your data we will notify you without undue delay, and in any
+          case within 72 hours of becoming aware of it, along with what we know and what
+          we are doing about it.
         </p>
       </Section>
 
@@ -67,9 +91,12 @@ export default function PrivacyPage() {
         </p>
       </Section>
 
-      <Section title="7. Contact">
+      <Section title="7. Contact &amp; grievances">
         <p>
           Questions or requests: <a href="mailto:support@velolead.in" className="text-brand hover:underline">support@velolead.in</a>.
+          Our Grievance Officer and full business details are on the{" "}
+          <a href="/contact" className="text-brand hover:underline">Contact Us</a> page. We
+          acknowledge data requests within 2 business days.
         </p>
       </Section>
     </article>
