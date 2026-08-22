@@ -12,7 +12,9 @@ import { db } from "@/db/prisma";
 import { logger } from "@/lib/logger";
 
 // Length of the free self-serve trial granted to every brand-new org on signup.
-const TRIAL_DAYS = 14;
+// 10 days, not 14: an SME either sees leads land in the first week or never
+// opens the app again — the extra week only delays the paying decision.
+const TRIAL_DAYS = 10;
 
 export interface OrgSession {
   user: {
@@ -117,7 +119,7 @@ async function provisionUser(clerkUserId: string): Promise<OrgSession> {
         data: {
           name:        orgName,
           language:    "HINGLISH",
-          // Self-serve 14-day trial. While unexpired, the org has full access
+          // Self-serve 10-day trial. While unexpired, the org has full access
           // capped at Starter limits — no manual DB seeding, no payment needed.
           trialEndsAt: new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000),
           users: {

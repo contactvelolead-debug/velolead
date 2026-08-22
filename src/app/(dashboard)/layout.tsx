@@ -33,7 +33,7 @@ export default async function DashboardLayout({
   // ── Subscription gate ────────────────────────────────────────────────────
   // Resolved against the PAYING org: a solo customer bills for itself, while an
   // agency's client org inherits the agency's plan and trial. Gate on `allowed`
-  // (ACTIVE plan OR live trial) — a brand-new org on its 14-day trial has no
+  // (ACTIVE plan OR live trial) — a brand-new org on its 10-day trial has no
   // subscription yet but must get in.
   const billing = await resolveBillingState(orgId);
 
