@@ -5,6 +5,7 @@
  * Several states used to fail silently and each one looks like a broken product:
  *   1. WhatsApp never connected      → no lead ever gets a first message
  *   2. Gupshup templates not approved→ first contact is deferred, then given up on
+ *      (or never created at all, on a manual connect — the quietest failure of the lot)
  *   3. No business description       → the AI talks generically to EVERY lead and
  *                                      cannot answer anything about what they sell
  *   4. No owner WhatsApp number      → hot-lead alerts quietly fall back to email
@@ -117,8 +118,28 @@ function resolveSetupNotice(
   // 2. Gupshup templates still awaiting Meta approval → first contact is deferred
   //    (retried for ~3h, then given up on). Silent until now.
   if (wa.provider === "gupshup") {
-    const status = readConfig(wa.providerConfig).templateStatus;
-    if (typeof status === "string" && status.toLowerCase() !== "approved") {
+    const providerCfg = readConfig(wa.providerConfig);
+    const status      = providerCfg.templateStatus;
+
+    // 2a. Connected by hand rather than through 1-click signup: nothing ever
+    //     provisioned the templates, so there is no status to report at all.
+    //     This is the quietest failure in the product — templatesPending() reads
+    //     a STRING, so an absent status defers nothing, first contact is attempted,
+    //     and the provider rejects it per lead. The owner sees leads arrive and
+    //     never get messaged, with no error anywhere. Warn, but do not block:
+    //     an owner who created the templates in the Gupshup dashboard themselves
+    //     is genuinely fine, and deferring their leads would make things worse.
+    if (typeof status !== "string") {
+      return {
+        severity: "warning",
+        title:    "Check your WhatsApp message templates",
+        body:     "This number was connected manually, so we could not create your message templates automatically. Without them, leads who arrive from a form or ad can't be sent a first message. Create them in your Gupshup dashboard, or reconnect using 1-click signup.",
+        ctaLabel: "Open WhatsApp settings",
+        ctaHref:  "/settings/channels",
+      };
+    }
+
+    if (status.toLowerCase() !== "approved") {
       const rejected = status.toLowerCase() === "rejected";
       return {
         severity: rejected ? "critical" : "warning",
