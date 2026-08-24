@@ -13,6 +13,9 @@
  *      to Starter (clientOrgs: 0) — so without it the "Add client" button in the
  *      UI returns 403 and the agency path cannot be tested at all. It carries the
  *      id "sub_local_test_agency" so it is obvious, and --undo removes it.
+ *      If the org ALREADY has a subscription (it does — team_monthly), the script
+ *      does NOT overwrite it blind: it stashes the original plan in org config
+ *      first, changes only planKey/status, and --undo puts the original back.
  *      If you would rather not have a fake subscription in the database, run with
  *      --no-subscription: the two clients below are still created directly and the
  *      agency dashboard works — you just cannot ADD more clients from the UI.
@@ -26,6 +29,8 @@ import { db } from "@/db/prisma";
 
 const AGENCY_MATCH = "VELOLEAD";
 const FAKE_SUB_ID = "sub_local_test_agency";
+/** Where the original plan is parked while the agency test runs. */
+const BACKUP_KEY = "__agencyTestBackup";
 
 const CLIENTS = [
   {
@@ -74,19 +79,46 @@ async function build(withSubscription: boolean) {
   if (withSubscription) {
     const now = new Date();
     const periodEnd = new Date(now.getTime() + 30 * 24 * 3600_000);
-    await db.subscription.upsert({
-      where: { orgId: agency.id },
-      create: {
-        orgId:              agency.id,
-        razorpaySubId:      FAKE_SUB_ID,
-        planKey:            "agency_monthly",
-        status:             "ACTIVE",
-        currentPeriodStart: now,
-        currentPeriodEnd:   periodEnd,
-      },
-      update: { planKey: "agency_monthly", status: "ACTIVE", currentPeriodEnd: periodEnd },
+    const existingSub = await db.subscription.findUnique({
+      where:  { orgId: agency.id },
+      select: { razorpaySubId: true, planKey: true, status: true },
     });
-    console.log(`✓ subscription agency_monthly / ACTIVE  (${FAKE_SUB_ID} — fabricated, --undo removes it)`);
+
+    if (!existingSub) {
+      await db.subscription.create({
+        data: {
+          orgId:              agency.id,
+          razorpaySubId:      FAKE_SUB_ID,
+          planKey:            "agency_monthly",
+          status:             "ACTIVE",
+          currentPeriodStart: now,
+          currentPeriodEnd:   periodEnd,
+        },
+      });
+      console.log(`✓ subscription agency_monthly / ACTIVE  (${FAKE_SUB_ID} — fabricated, --undo deletes it)`);
+    } else {
+      // This org ALREADY has a subscription that something else wrote. Never
+      // overwrite it blind: stash the original plan first so --undo can put it
+      // back exactly as it was, and leave razorpaySubId alone so the row still
+      // points at whatever Razorpay object created it.
+      const orgRow = await db.organization.findUnique({ where: { id: agency.id }, select: { config: true } });
+      const cfg = (orgRow?.config && typeof orgRow.config === "object" && !Array.isArray(orgRow.config)
+        ? { ...(orgRow.config as Record<string, unknown>) }
+        : {}) as Record<string, unknown>;
+
+      if (!cfg[BACKUP_KEY]) {
+        cfg[BACKUP_KEY] = { planKey: existingSub.planKey, status: existingSub.status };
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        await db.organization.update({ where: { id: agency.id }, data: { config: cfg as any } });
+        console.log(`· stashed original subscription: ${existingSub.planKey} / ${existingSub.status}`);
+      }
+
+      await db.subscription.update({
+        where: { orgId: agency.id },
+        data:  { planKey: "agency_monthly", status: "ACTIVE", currentPeriodEnd: periodEnd },
+      });
+      console.log("✓ subscription switched to agency_monthly / ACTIVE  (--undo restores the original)");
+    }
   } else {
     console.log("· skipped subscription (--no-subscription): the UI's Add-client button will 403");
   }
@@ -150,11 +182,30 @@ async function undo() {
   }
 
   const sub = await db.subscription.findUnique({ where: { orgId: agency.id }, select: { razorpaySubId: true } });
+  const orgRow = await db.organization.findUnique({ where: { id: agency.id }, select: { config: true } });
+  const cfg = (orgRow?.config && typeof orgRow.config === "object" && !Array.isArray(orgRow.config)
+    ? { ...(orgRow.config as Record<string, unknown>) }
+    : {}) as Record<string, unknown>;
+  const backup = cfg[BACKUP_KEY] as { planKey?: string; status?: string } | undefined;
+
   if (sub?.razorpaySubId === FAKE_SUB_ID) {
     await db.subscription.delete({ where: { orgId: agency.id } });
     console.log("✓ removed the fabricated subscription");
+  } else if (sub && backup?.planKey && backup?.status) {
+    await db.subscription.update({
+      where: { orgId: agency.id },
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      data:  { planKey: backup.planKey, status: backup.status as any },
+    });
+    console.log(`✓ restored the original subscription: ${backup.planKey} / ${backup.status}`);
   } else if (sub) {
-    console.log("· left the subscription alone — it is not the one this script created");
+    console.log("· left the subscription alone — no stash found, so it was never changed by this script");
+  }
+
+  if (backup) {
+    delete cfg[BACKUP_KEY];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await db.organization.update({ where: { id: agency.id }, data: { config: cfg as any } });
   }
 
   const remaining = await db.organization.count({ where: { agencyId: agency.id } });
