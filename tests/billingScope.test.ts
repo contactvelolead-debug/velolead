@@ -15,8 +15,9 @@ import {
   isAgencyPlan,
   getEntitlements,
   PLAN_CATALOG,
-  AGENCY_CLIENT_SLOTS,
-  AGENCY_LEAD_CAP,
+  MONTHLY_PLAN_KEYS,
+  AGENCY_MONTHLY_KEYS,
+  agencyPlanFor,
 } from "../src/billing/plans";
 
 type FakeOrg = {
@@ -105,12 +106,12 @@ test("CLIENT inherits the agency's ACTIVE plan — the blocker-A regression", as
   // Before the fix this client had no subscription and no trial, so every lead
   // was billing-blocked and never messaged.
   const client = fakeClient(AGENCY_ORGS, [
-    { orgId: "agency", planKey: "team_monthly", status: "ACTIVE" },
+    { orgId: "agency", planKey: "scale_monthly", status: "ACTIVE" },
   ]);
 
   const state = await resolveBillingState("c1", client);
   assert.equal(state.allowed, true);
-  assert.equal(state.planKey, "team_monthly");
+  assert.equal(state.planKey, "scale_monthly");
   assert.equal(state.status, "ACTIVE");
   assert.equal(state.inherited, true);
 });
@@ -125,7 +126,7 @@ test("CLIENT inherits the agency's TRIAL too", async () => {
 
 test("CLIENT is blocked when the AGENCY's subscription is blocked", async () => {
   const client = fakeClient(AGENCY_ORGS, [
-    { orgId: "agency", planKey: "team_monthly", status: "CANCELLED" },
+    { orgId: "agency", planKey: "scale_monthly", status: "CANCELLED" },
   ]);
   assert.equal((await resolveBillingState("c1", client)).allowed, false);
 });
@@ -146,9 +147,9 @@ test("a missing org still yields a well-formed self-billing scope", async () => 
 
 test("only agency plans unlock agency mode", () => {
   // Client slots — not seats — are the agency pricing unit.
-  assert.equal(isAgencyPlan("agency_monthly"), true);
-  assert.equal(isAgencyPlan("agency_yearly"), true);
-  assert.equal(isAgencyPlan("team_monthly"), false);
+  assert.equal(isAgencyPlan("agency5_monthly"), true);
+  assert.equal(isAgencyPlan("agency5_yearly"), true);
+  assert.equal(isAgencyPlan("scale_monthly"), false);
   assert.equal(isAgencyPlan("starter_monthly"), false);
   // No plan at all (trial / lapsed) must never grant agency mode.
   assert.equal(isAgencyPlan(null), false);
@@ -157,34 +158,75 @@ test("only agency plans unlock agency mode", () => {
 });
 
 test("agency entitlements price on client slots, with seats deliberately generous", () => {
-  const agency = getEntitlements("agency_monthly");
-  const team   = getEntitlements("team_monthly");
+  const agency = getEntitlements("agency5_monthly");
+  const team   = getEntitlements("scale_monthly");
 
-  assert.equal(agency.clientOrgs, AGENCY_CLIENT_SLOTS);
-  assert.equal(agency.leadCapPerMonth, AGENCY_LEAD_CAP);
-  // Seats must not be the constraint that makes an agency upgrade — hiring
-  // staff shouldn't cost them more when the client count is unchanged.
-  assert.ok(agency.seats > team.seats * 4, "agency seats should dwarf Team's");
+  assert.equal(agency.clientOrgs, PLAN_CATALOG.agency5_monthly.entitlements.clientOrgs);
+  assert.equal(agency.leadCapPerMonth, PLAN_CATALOG.agency5_monthly.entitlements.leadCapPerMonth);
+  // Seats must never be the constraint that forces an upgrade — hiring staff
+  // must not cost an agency more while its client count is unchanged. Assert the
+  // principle, not a magic multiple: comfortably past the biggest solo plan, and
+  // at least two people per client business.
+  assert.ok(agency.seats > team.seats * 2, "agency seats should clear the largest solo plan");
+  assert.ok(agency.seats >= agency.clientOrgs * 2, "agency seats should allow 2+ people per client");
   // Non-agency plans grant zero client slots, so the /agency gate stays closed.
   assert.equal(team.clientOrgs, 0);
   assert.equal(getEntitlements(null).clientOrgs, 0);
 });
 
 test("agency yearly matches monthly entitlements (cycle changes price, not limits)", () => {
-  assert.deepEqual(getEntitlements("agency_yearly"), getEntitlements("agency_monthly"));
+  assert.deepEqual(getEntitlements("agency5_yearly"), getEntitlements("agency5_monthly"));
 });
 
-test("agency cap keeps gross margin above 50% even at full utilisation", () => {
-  // Blended COGS ≈ ₹0.81/lead. A cap sized on "sounds generous" instead of on
-  // margin is how a plan silently goes underwater at 100% usage.
-  const COGS_PER_LEAD_PAISE = 81;
-  const plan = PLAN_CATALOG.agency_monthly;
-  const cogsAtCap = (plan.entitlements.leadCapPerMonth ?? 0) * COGS_PER_LEAD_PAISE;
+test("EVERY plan stays profitable at its cap, even on the worst conversations", () => {
+  // Measured 27 Aug 2026 against the real classify prompt on Haiku 4.5, including
+  // the template a silent lead still costs and the follow-up templates after it:
+  //
+  //   realistic  35% of leads reply, 5 messages   ₹1.89
+  //   extreme    50% reply, 14 messages           ₹3.98
+  //
+  // The cap is the hard ceiling — past it getLeadUsage() blocks all paid work —
+  // so cap × cost is genuinely the worst this can get. A cap set by "sounds
+  // generous" rather than by margin is how a plan goes underwater at full usage,
+  // which is exactly what the old Team tier did.
+  const EXTREME_PAISE = 398;
+  const FLOOR = 0.5;
 
-  assert.ok(
-    cogsAtCap < plan.amountPaise * 0.5,
-    `agency COGS at cap (₹${cogsAtCap / 100}) must stay under half of ₹${plan.amountPaise / 100}`,
-  );
+  for (const key of MONTHLY_PLAN_KEYS) {
+    const plan = PLAN_CATALOG[key];
+    const cogs = (plan.entitlements.leadCapPerMonth ?? 0) * EXTREME_PAISE;
+    const margin = (plan.amountPaise - cogs) / plan.amountPaise;
+    assert.ok(
+      margin > FLOOR,
+      `${key}: ₹${cogs / 100} of cost against ₹${plan.amountPaise / 100} leaves ` +
+      `${(margin * 100).toFixed(0)}% — under the ${FLOOR * 100}% floor`,
+    );
+  }
+});
+
+test("the agency ladder never gets cheaper as you add a business", () => {
+  // A tier that costs less than the one below it is an invitation to game the
+  // pricing, and it makes the sales conversation impossible to defend.
+  const tiers = AGENCY_MONTHLY_KEYS.map((k) => PLAN_CATALOG[k]);
+  for (let i = 1; i < tiers.length; i++) {
+    assert.ok(
+      tiers[i].amountPaise > tiers[i - 1].amountPaise,
+      `${tiers[i].key} must cost more than ${tiers[i - 1].key}`,
+    );
+    assert.ok(
+      tiers[i].entitlements.clientOrgs > tiers[i - 1].entitlements.clientOrgs,
+      `${tiers[i].key} must carry more client slots than ${tiers[i - 1].key}`,
+    );
+  }
+});
+
+test("agencyPlanFor picks the smallest tier that fits — 8 businesses buys the 10", () => {
+  assert.equal(agencyPlanFor(1)?.entitlements.clientOrgs, 5);
+  assert.equal(agencyPlanFor(5)?.entitlements.clientOrgs, 5);
+  assert.equal(agencyPlanFor(8)?.entitlements.clientOrgs, 10);
+  assert.equal(agencyPlanFor(30)?.entitlements.clientOrgs, 40);
+  // Past the ladder there is no self-serve answer — that is a sales conversation.
+  assert.equal(agencyPlanFor(500), null);
 });
 
 test("a self-referencing agency row cannot double-count itself in the pool", async () => {

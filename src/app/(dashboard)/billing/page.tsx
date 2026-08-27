@@ -2,7 +2,9 @@ import { requireOrg } from "@/auth/requireOrg";
 import { db } from "@/db/prisma";
 import { getRazorpay, isRazorpayConfigured } from "@/lib/razorpay";
 import { resolveBillingState } from "@/core/billing/billingScope";
-import { PLAN_CATALOG, fmtPaise, type PlanKey } from "@/billing/plans";
+import {
+  PLAN_CATALOG, fmtPaise, INDIVIDUAL_MONTHLY_KEYS, AGENCY_MONTHLY_KEYS, type PlanKey,
+} from "@/billing/plans";
 import { CheckoutButton } from "./CheckoutButton";
 import { CancelButton } from "./CancelButton";
 import { getLeadUsage } from "@/core/billing/usage";
@@ -126,22 +128,21 @@ export default async function BillingPage({
   const usage     = await getLeadUsage(orgId);
   const usagePct  = usage.cap ? Math.min((usage.used / usage.cap) * 100, 100) : 0;
 
-  // Resolve each plan's displayed price from the real Razorpay plan (fallback: catalog).
-  const [starterMonthly, starterYearly, growthMonthly, growthYearly, teamMonthly, teamYearly] = await Promise.all([
-    fetchPlanAmountPaise("starter_monthly"),
-    fetchPlanAmountPaise("starter_yearly"),
-    fetchPlanAmountPaise("growth_monthly"),
-    fetchPlanAmountPaise("growth_yearly"),
-    fetchPlanAmountPaise("team_monthly"),
-    fetchPlanAmountPaise("team_yearly"),
-  ]);
+  // Prices come from the ladder itself, not a hardcoded list: adding a tier to
+  // planTiers.ts puts it on this page with no edit here. Each price is resolved
+  // from the real Razorpay plan where one exists, falling back to the catalog.
+  const individualKeys = INDIVIDUAL_MONTHLY_KEYS;
+  const monthlyPrices  = await Promise.all(individualKeys.map(fetchPlanAmountPaise));
+  const yearlyKeys     = individualKeys.map((k) => k.replace(/_monthly$/, "_yearly"));
+  const yearlyPrices   = await Promise.all(yearlyKeys.map(fetchPlanAmountPaise));
 
-  // Agency goes self-serve only once its Razorpay plan exists — otherwise the
-  // button would open a checkout that returns 503.
-  const agencySelfServe = Boolean(PLAN_CATALOG.agency_monthly.razorpayPlanId());
+  // The smallest agency tier is the one shown. It goes self-serve only once its
+  // Razorpay plan exists — otherwise the button would open a checkout that 503s.
+  const agencyPlan      = PLAN_CATALOG[AGENCY_MONTHLY_KEYS[0]];
+  const agencySelfServe = Boolean(agencyPlan.razorpayPlanId());
   const agencyMonthly   = agencySelfServe
-    ? await fetchPlanAmountPaise("agency_monthly")
-    : PLAN_CATALOG.agency_monthly.amountPaise;
+    ? await fetchPlanAmountPaise(agencyPlan.key)
+    : agencyPlan.amountPaise;
 
   return (
     <div className="space-y-5">
@@ -273,9 +274,9 @@ export default async function BillingPage({
           {subscription ? "Change plan — monthly" : "Monthly plans"}
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <PlanCard planKey="starter_monthly" amountPaise={starterMonthly} currentPlanKey={subscription?.planKey ?? null} />
-          <PlanCard planKey="growth_monthly"  amountPaise={growthMonthly}  currentPlanKey={subscription?.planKey ?? null} />
-          <PlanCard planKey="team_monthly"    amountPaise={teamMonthly}    currentPlanKey={subscription?.planKey ?? null} />
+          {individualKeys.map((k, i) => (
+            <PlanCard key={k} planKey={k} amountPaise={monthlyPrices[i]} currentPlanKey={subscription?.planKey ?? null} />
+          ))}
         </div>
       </div>
 
@@ -284,9 +285,9 @@ export default async function BillingPage({
           Yearly plans <span className="text-valid normal-case tracking-normal font-semibold">— save 2 months</span>
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <PlanCard planKey="starter_yearly" amountPaise={starterYearly} currentPlanKey={subscription?.planKey ?? null} />
-          <PlanCard planKey="growth_yearly"  amountPaise={growthYearly}  currentPlanKey={subscription?.planKey ?? null} />
-          <PlanCard planKey="team_yearly"    amountPaise={teamYearly}    currentPlanKey={subscription?.planKey ?? null} />
+          {yearlyKeys.map((k, i) => (
+            <PlanCard key={k} planKey={k} amountPaise={yearlyPrices[i]} currentPlanKey={subscription?.planKey ?? null} />
+          ))}
         </div>
       </div>
       </>
@@ -300,7 +301,7 @@ export default async function BillingPage({
         <Card className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="min-w-0">
             <p className="font-extrabold text-ink">
-              {PLAN_CATALOG.agency_monthly.name}
+              {agencyPlan.name}
               {agencySelfServe && (
                 <span className="ml-2 font-bold text-brand">
                   {fmtPaise(agencyMonthly)}<span className="text-xs font-semibold text-gray-400">/mo</span>
@@ -308,7 +309,7 @@ export default async function BillingPage({
               )}
             </p>
             <ul className="mt-1.5 space-y-0.5">
-              {PLAN_CATALOG.agency_monthly.features.map((f) => (
+              {agencyPlan.features.map((f) => (
                 <li key={f} className="text-sm text-gray-500">· {f}</li>
               ))}
             </ul>
@@ -316,9 +317,9 @@ export default async function BillingPage({
           {agencySelfServe ? (
             <div className="shrink-0">
               <CheckoutButton
-                planKey="agency_monthly"
+                planKey={agencyPlan.key}
                 label="Choose Agency"
-                current={subscription?.planKey === "agency_monthly"}
+                current={subscription?.planKey === agencyPlan.key}
                 changePlan={Boolean(subscription)}
               />
             </div>

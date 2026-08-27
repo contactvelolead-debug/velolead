@@ -76,16 +76,28 @@ const schema = z.object({
   RAZORPAY_WEBHOOK_SECRET: z.string().default(""),
   // Razorpay Plan IDs — create once in dashboard (or via API) and paste here.
   // dashboard.razorpay.com → Subscriptions → Plans → Create Plan
+  // One per tier in planTiers.ts, named RAZORPAY_PLAN_<SLUG>_<CYCLE>. All default
+  // to "" — an unconfigured tier shows as "contact sales" rather than opening a
+  // checkout that 503s, so a tier can exist in the ladder before its Razorpay
+  // plan does.
   RAZORPAY_PLAN_STARTER_MONTHLY: z.string().default(""),
   RAZORPAY_PLAN_STARTER_YEARLY:  z.string().default(""),
   RAZORPAY_PLAN_GROWTH_MONTHLY:  z.string().default(""),
   RAZORPAY_PLAN_GROWTH_YEARLY:   z.string().default(""),
-  RAZORPAY_PLAN_TEAM_MONTHLY:    z.string().default(""),
-  RAZORPAY_PLAN_TEAM_YEARLY:     z.string().default(""),
+  RAZORPAY_PLAN_SCALE_MONTHLY:   z.string().default(""),
+  RAZORPAY_PLAN_SCALE_YEARLY:    z.string().default(""),
   // Agency tier. While these are unset the billing UI shows "contact sales" and
   // agency mode is provisioned by hand; set them and it becomes fully self-serve.
-  RAZORPAY_PLAN_AGENCY_MONTHLY:  z.string().default(""),
-  RAZORPAY_PLAN_AGENCY_YEARLY:   z.string().default(""),
+  RAZORPAY_PLAN_AGENCY5_MONTHLY:  z.string().default(""),
+  RAZORPAY_PLAN_AGENCY5_YEARLY:   z.string().default(""),
+  RAZORPAY_PLAN_AGENCY10_MONTHLY: z.string().default(""),
+  RAZORPAY_PLAN_AGENCY10_YEARLY:  z.string().default(""),
+  RAZORPAY_PLAN_AGENCY15_MONTHLY: z.string().default(""),
+  RAZORPAY_PLAN_AGENCY15_YEARLY:  z.string().default(""),
+  RAZORPAY_PLAN_AGENCY25_MONTHLY: z.string().default(""),
+  RAZORPAY_PLAN_AGENCY25_YEARLY:  z.string().default(""),
+  RAZORPAY_PLAN_AGENCY40_MONTHLY: z.string().default(""),
+  RAZORPAY_PLAN_AGENCY40_YEARLY:  z.string().default(""),
 
   // ── Shareable reports ────────────────────────────────────────────────────
   // Generate: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
