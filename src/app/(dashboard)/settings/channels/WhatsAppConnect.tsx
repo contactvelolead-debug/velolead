@@ -567,7 +567,7 @@ function ConnectForm({
       </FormField>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <FormField label="WABA ID (optional)" htmlFor="wa-waba">
+        <FormField label="WABA ID (optional)" htmlFor="wa-waba" hint="Your WhatsApp Business Account ID from Meta. Leave this blank unless Meta support asked you for it — nothing depends on it.">
           <Input id="wa-waba" value={wabaId} onChange={(e) => setWabaId(e.target.value)} placeholder="987654321098765" maxLength={60} />
         </FormField>
         <FormField label="Template language" htmlFor="wa-lang" hint="e.g. en, en_US, hi.">

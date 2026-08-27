@@ -81,7 +81,7 @@ export default function NewLeadPage({
           <FormField
             label="Enquiry / Notes"
             htmlFor="message"
-            hint="What are they looking for? Pasted here becomes the lead's raw payload."
+            hint="What did they ask for? Paste their message or a short note — the AI reads this to work out what they need."
           >
             <Textarea
               id="message"

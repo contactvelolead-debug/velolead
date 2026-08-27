@@ -59,7 +59,7 @@ export default async function OrgSettingsPage({
     <div className="space-y-5">
       <PageHeader
         title="Organisation"
-        subtitle="Your business profile, auto-response language, and webhook authentication."
+        subtitle="What your business does, the language the AI replies in, and where hot leads reach you."
       />
 
       {justSaved && (

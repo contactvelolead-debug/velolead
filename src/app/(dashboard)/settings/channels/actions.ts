@@ -422,7 +422,16 @@ export async function refreshGupshupTemplateStatus(targetOrgId?: string): Promis
       ? { ...(account.providerConfig as Record<string, unknown>) }
       : {};
   const appId = typeof cfg.gupshupAppId === "string" ? cfg.gupshupAppId : undefined;
-  if (!appId) return { error: "Missing Gupshup app id." };
+  if (!appId) {
+    // Reached whenever the number was connected by pasting an API key: that path
+    // never stores an app id, so there is nothing to check status against. The old
+    // message named the missing field and left the owner with nowhere to go.
+    return {
+      error:
+        "This number was connected manually, so we can't check your templates from here. " +
+        "Create them in your Gupshup dashboard, or reconnect using 1-click signup and we'll set them up for you.",
+    };
+  }
 
   try {
     const prov = await refreshDefaultTemplates(appId);
