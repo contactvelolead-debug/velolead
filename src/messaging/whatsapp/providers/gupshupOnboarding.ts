@@ -178,12 +178,19 @@ export async function getAppDetails(appId: string): Promise<GupshupAppDetails> {
   };
 }
 
-/** Build the inbound webhook URL we register for the customer's app. */
-export function inboundCallbackUrl(): string {
-  const url = new URL(`${env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "")}/api/webhooks/gupshup`);
-  if (env.INBOUND_REPLY_SECRET) url.searchParams.set("secret", env.INBOUND_REPLY_SECRET);
-  else logger.warn({}, "gupshupOnboarding: INBOUND_REPLY_SECRET unset — inbound webhook will reject (fail closed)");
-  return url.toString();
+/**
+ * Build the inbound webhook URL registered on a customer's Gupshup app.
+ *
+ * Takes the org's OWN ingestKey. The alternative — the shared-secret route —
+ * authenticates every tenant with ONE deployment-wide secret, so anyone holding
+ * it could post a message naming another customer's app and have it delivered
+ * into that customer's inbox. A per-org key cannot be replayed across tenants,
+ * and it is already what the self-serve flow hands out; the partner path must
+ * not quietly put every 1-click customer on the weaker endpoint instead.
+ */
+export function inboundCallbackUrl(ingestKey: string): string {
+  const base = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
+  return `${base}/api/webhooks/gupshup/${ingestKey}`;
 }
 
 // ── Default templates (auto-created on connect so the owner does ZERO setup) ─────

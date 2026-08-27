@@ -271,7 +271,7 @@ export async function startGupshupOnboarding(targetOrgId?: string): Promise<{ ur
 
   try {
     // Resume an in-progress onboarding so a retry never creates a duplicate app.
-    const org     = await db.organization.findUnique({ where: { id: orgId }, select: { config: true } });
+    const org     = await db.organization.findUnique({ where: { id: orgId }, select: { config: true, ingestKey: true } });
     const cfg     = readConfig(org?.config);
     const pending = cfg.gupshup as PendingGupshup | undefined;
 
@@ -286,7 +286,10 @@ export async function startGupshupOnboarding(targetOrgId?: string): Promise<{ ur
 
     // Point inbound replies/events at our webhook BEFORE the owner finishes, so
     // messages flow the moment the number goes live (Phase 3) — no manual setup.
-    await setAppCallbackUrl(appId, inboundCallbackUrl());
+    // The org's OWN ingestKey, never a deployment-wide shared secret — a 1-click
+    // customer must land on the same per-tenant endpoint the self-serve flow uses.
+    if (!org?.ingestKey) return { error: "Could not resolve this organisation. Reload and try again." };
+    await setAppCallbackUrl(appId, inboundCallbackUrl(org.ingestKey));
     const url = await generateEmbedLink(appId);
 
     cfg.gupshup = { appId, appName, status: "pending" } satisfies PendingGupshup;
