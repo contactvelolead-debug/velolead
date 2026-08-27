@@ -136,13 +136,21 @@ export default async function BillingPage({
   const yearlyKeys     = individualKeys.map((k) => k.replace(/_monthly$/, "_yearly"));
   const yearlyPrices   = await Promise.all(yearlyKeys.map(fetchPlanAmountPaise));
 
-  // The smallest agency tier is the one shown. It goes self-serve only once its
-  // Razorpay plan exists — otherwise the button would open a checkout that 503s.
-  const agencyPlan      = PLAN_CATALOG[AGENCY_MONTHLY_KEYS[0]];
-  const agencySelfServe = Boolean(agencyPlan.razorpayPlanId());
-  const agencyMonthly   = agencySelfServe
-    ? await fetchPlanAmountPaise(agencyPlan.key)
-    : agencyPlan.amountPaise;
+  // Every agency tier, priced. An agency with 8 client businesses needs to SEE
+  // the 10-slot tier — showing only the smallest is what sends them to email.
+  // Each tier goes self-serve independently, the moment its own Razorpay plan
+  // exists; the rest stay contact-sales rather than opening a checkout that 503s.
+  const agencyTiers = await Promise.all(
+    AGENCY_MONTHLY_KEYS.map(async (key) => {
+      const plan      = PLAN_CATALOG[key];
+      const selfServe = Boolean(plan.razorpayPlanId());
+      return {
+        plan,
+        selfServe,
+        amountPaise: selfServe ? await fetchPlanAmountPaise(key) : plan.amountPaise,
+      };
+    }),
+  );
 
   return (
     <div className="space-y-5">
@@ -293,45 +301,77 @@ export default async function BillingPage({
       </>
       )}
 
-      {/* Agency — self-serve the moment its Razorpay plan IDs are configured,
-          contact-sales until then. Same code path for the first agency and the
-          thousandth; only the env var changes. */}
+      {/* Agency ladder — priced per client business, so an agency picks the tier
+          that matches its book instead of being told to email us. */}
       <div className="space-y-3">
-        <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">For builders &amp; agencies</p>
-        <Card className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="min-w-0">
-            <p className="font-extrabold text-ink">
-              {agencyPlan.name}
-              {agencySelfServe && (
-                <span className="ml-2 font-bold text-brand">
-                  {fmtPaise(agencyMonthly)}<span className="text-xs font-semibold text-gray-400">/mo</span>
-                </span>
-              )}
-            </p>
-            <ul className="mt-1.5 space-y-0.5">
-              {agencyPlan.features.map((f) => (
-                <li key={f} className="text-sm text-gray-500">· {f}</li>
-              ))}
-            </ul>
-          </div>
-          {agencySelfServe ? (
-            <div className="shrink-0">
-              <CheckoutButton
-                planKey={agencyPlan.key}
-                label="Choose Agency"
-                current={subscription?.planKey === agencyPlan.key}
-                changePlan={Boolean(subscription)}
-              />
-            </div>
-          ) : (
-            <a
-              href="mailto:sales@velolead.in?subject=Velolead%20Agency%20plan"
-              className="shrink-0 inline-flex items-center justify-center min-h-[44px] px-5 rounded-lg bg-brand hover:bg-brand-dark text-white text-sm font-bold transition-colors"
-            >
-              Contact sales
-            </a>
-          )}
-        </Card>
+        <div>
+          <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">For agencies</p>
+          <p className="text-sm text-gray-500 mt-1">
+            Priced per client business, and the rate per business falls as you grow. Leads are
+            pooled, so a busy client draws on a quiet one&rsquo;s headroom.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {agencyTiers.map(({ plan, selfServe, amountPaise }) => {
+            const isCurrent = subscription?.planKey === plan.key;
+            const slots     = plan.entitlements.clientOrgs;
+            const perClient = Math.round(amountPaise / 100 / slots);
+            return (
+              <Card
+                key={plan.key}
+                className={
+                  "flex flex-col gap-2 " + (isCurrent ? "border-brand ring-1 ring-brand/30" : "")
+                }
+              >
+                <div>
+                  <p className="font-extrabold text-ink">{plan.name}</p>
+                  <p className="text-xs text-gray-400">
+                    {slots} client businesses ·{" "}
+                    {(plan.entitlements.leadCapPerMonth ?? 0).toLocaleString("en-IN")} leads pooled
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xl font-extrabold text-brand leading-none">
+                    {fmtPaise(amountPaise)}
+                    <span className="text-xs font-semibold text-gray-400">/mo</span>
+                  </p>
+                  <p className="text-xs text-gray-400 mt-1">
+                    ≈ ₹{perClient.toLocaleString("en-IN")} per business
+                  </p>
+                </div>
+                <div className="mt-auto pt-1">
+                  {selfServe ? (
+                    <CheckoutButton
+                      planKey={plan.key}
+                      label={`Choose ${plan.name}`}
+                      current={isCurrent}
+                      changePlan={Boolean(subscription)}
+                    />
+                  ) : (
+                    <a
+                      href={`mailto:sales@velolead.in?subject=Velolead%20${encodeURIComponent(plan.name)}`}
+                      className="inline-flex items-center justify-center w-full min-h-[40px] px-4 rounded-lg bg-white border border-border text-ink text-sm font-bold hover:bg-canvas transition-colors"
+                    >
+                      Talk to us
+                    </a>
+                  )}
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+
+        <p className="text-xs text-gray-400">
+          More than {AGENCY_MONTHLY_KEYS.length
+            ? PLAN_CATALOG[AGENCY_MONTHLY_KEYS[AGENCY_MONTHLY_KEYS.length - 1]].entitlements.clientOrgs
+            : 0}{" "}
+          businesses?{" "}
+          <a href="mailto:sales@velolead.in" className="text-gray-500 hover:underline">
+            Tell us your number
+          </a>{" "}
+          and we will price it.
+        </p>
       </div>
 
       <p className="text-center text-xs text-gray-400">

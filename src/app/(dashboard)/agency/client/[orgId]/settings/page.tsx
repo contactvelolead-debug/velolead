@@ -155,6 +155,11 @@ export default async function ClientSettingsPage({
   };
 
   const webhookUrl = `${env.NEXT_PUBLIC_APP_URL}/api/webhooks/inbound/${org.ingestKey}`;
+  // The CLIENT's own Gupshup callback URL. Without passing this through, the
+  // finish-setup checklist on an agency-managed client has nothing to copy and
+  // the agency silently skips the one step whose absence loses every reply.
+  const clientCallbackUrl =
+    `${env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "")}/api/webhooks/gupshup/${org.ingestKey}`;
   const justSaved  = searchParams?.saved === "1";
 
   return (
@@ -187,6 +192,7 @@ export default async function ClientSettingsPage({
         isAdmin={isAdmin}
         gupshupAvailable={isGupshupOnboardingConfigured()}
         targetOrgId={clientOrg.id}
+        inboundCallbackUrl={clientCallbackUrl}
       />
 
       {/* ── Alerts + AI profile for this client ───────────────────────────── */}
