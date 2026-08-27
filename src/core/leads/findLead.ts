@@ -44,6 +44,14 @@ export async function findLeadByPhone(
       orgId,
       OR: phoneVariants(phoneRaw).map((phone) => ({ phone })),
     },
+    // NEWEST first. One phone can legitimately hold several leads in an org —
+    // ingestLead merges repeat enquiries only within 24h, so the same person
+    // coming back next month is a new lead, by design. Without an explicit order
+    // Postgres may return any of them, so a returning customer's reply could
+    // land on a months-old thread: the dashboard shows the message under the
+    // wrong enquiry, and the classifier reads a transcript that mixes two
+    // separate conversations. Their newest lead is always the live one.
+    orderBy: { createdAt: "desc" },
     select: { id: true, orgId: true, name: true, phone: true },
   });
 }

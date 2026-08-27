@@ -28,11 +28,17 @@ type FakeLead = {
 function fakeLeadClient(leads: FakeLead[]): Pick<PrismaClient, "lead"> {
   return {
     lead: {
-      findFirst: async ({ where }: any) => {
+      findFirst: async ({ where, orderBy }: any) => {
         const orVals: string[] = (where.OR ?? []).map((o: any) => o.phone);
-        const found = leads.find(
+        let matched = leads.filter(
           (l) => l.orgId === where.orgId && l.phone != null && orVals.includes(l.phone),
         );
+        // Honour orderBy so a query that forgets it fails this stub the same way
+        // it would behave unpredictably against Postgres.
+        if (orderBy?.createdAt === "desc") {
+          matched = [...matched].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        }
+        const found = matched[0];
         return found ? { id: found.id, orgId: found.orgId, name: found.name, phone: found.phone } : null;
       },
       findMany: async ({ where }: any) => {
@@ -130,6 +136,21 @@ test("findLeadByPhone is org-scoped: two orgs sharing a phone never cross-match"
 
   // An org with no such lead returns null — never another org's lead.
   assert.equal(await findLeadByPhone("919876543210", "orgC", client), null);
+});
+
+test("findLeadByPhone returns the NEWEST lead when one phone has several", async () => {
+  // A returning customer: ingestLead merges repeat enquiries only within 24h, so
+  // the same person coming back next month is a second lead by design. Their reply
+  // must land on the live one, not the stale thread — otherwise the dashboard files
+  // it under the wrong enquiry and the classifier reads two conversations as one.
+  // Deliberately stored oldest-first, so an unordered query would return the stale lead.
+  const client = fakeLeadClient([
+    { id: "old",  orgId: "orgA", name: "Rahul", phone: "+919876543210", firstResponseAt: null, createdAt: new Date("2026-01-10T09:00:00Z") },
+    { id: "new",  orgId: "orgA", name: "Rahul", phone: "+919876543210", firstResponseAt: null, createdAt: new Date("2026-08-20T09:00:00Z") },
+  ]);
+
+  const found = await findLeadByPhone("919876543210", "orgA", client);
+  assert.equal(found?.id, "new");
 });
 
 test("findLeadByPhoneAcrossOrgs picks most-recently-contacted and WARNS on multi-org", async () => {
