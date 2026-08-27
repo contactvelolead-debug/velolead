@@ -72,8 +72,17 @@ export function templatesPending(creds?: WhatsAppSendCreds | null): boolean {
   const cfg = creds?.providerConfig;
   if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return false;
   const status = (cfg as Record<string, unknown>).templateStatus;
-  return typeof status === "string" && status.toLowerCase() !== "approved";
+  if (typeof status !== "string") return false;
+  const s = status.toLowerCase();
+  // SELF_MANAGED = the owner created the templates in their own Gupshup account
+  // and told us so. We have no partner access to that account, so we cannot poll
+  // for approval — and deferring their leads forever on a status we can never
+  // read would be worse than trying. Treat it as usable, exactly like approved.
+  return s !== "approved" && s !== TEMPLATE_STATUS_SELF_MANAGED;
 }
+
+/** Set when the owner confirms they created the templates in their own Gupshup app. */
+export const TEMPLATE_STATUS_SELF_MANAGED = "self_managed";
 
 /**
  * True when this org's BOOKING templates are usable for a template send.

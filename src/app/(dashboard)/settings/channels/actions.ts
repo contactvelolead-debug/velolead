@@ -28,6 +28,7 @@ import {
   sanitizeGupshupAppName,
 } from "@/messaging/whatsapp/providers/gupshupOnboarding";
 import { db } from "@/db/prisma";
+import { TEMPLATE_STATUS_SELF_MANAGED } from "@/messaging/whatsapp/waCreds";
 import { encryptToken } from "@/lib/tokenCrypto";
 import { logger } from "@/lib/logger";
 
@@ -402,6 +403,53 @@ export async function finishGupshupOnboarding(targetOrgId?: string): Promise<Con
  * refresh the stored template ids/names, and surface the new status. Lets the owner
  * (or the Channels UI) flip the connection to "ready" once Meta approves the templates.
  */
+/**
+ * The owner has created the three message templates inside their OWN Gupshup
+ * account and is telling us so.
+ *
+ * We deliberately do not try to verify this. Template creation and listing both
+ * sit behind Gupshup's partner API, and a self-serve customer's app key returns
+ * 401 there — so the only honest options are to trust the owner or to defer
+ * their leads forever on a status we can never read. We trust, and the pipeline
+ * surfaces the truth anyway: if a template really is missing, the send fails and
+ * lands as a FAILED event on the lead.
+ */
+export async function confirmSelfManagedTemplates(
+  targetOrgId?: string,
+): Promise<ConnectResult> {
+  let orgId: string;
+  let managed = false;
+  try {
+    ({ orgId, managed } = await requireManagedOrg(targetOrgId));
+  } catch (err) {
+    return authError(err, "manage WhatsApp");
+  }
+
+  const account = await db.whatsAppAccount.findUnique({
+    where:  { orgId },
+    select: { provider: true, providerConfig: true },
+  });
+  if (!account) return { error: "Connect your WhatsApp number first." };
+  if (account.provider !== "gupshup") {
+    return { error: "This only applies to a Gupshup connection." };
+  }
+
+  const cfg =
+    account.providerConfig && typeof account.providerConfig === "object" && !Array.isArray(account.providerConfig)
+      ? { ...(account.providerConfig as Record<string, unknown>) }
+      : {};
+  cfg.templateStatus = TEMPLATE_STATUS_SELF_MANAGED;
+
+  await db.whatsAppAccount.update({
+    where: { orgId },
+    data:  { providerConfig: cfg as Prisma.InputJsonValue },
+  });
+
+  logger.info({ orgId, managed }, "WhatsApp templates marked self-managed");
+  revalidateChannels(orgId, managed);
+  return { ok: true };
+}
+
 export async function refreshGupshupTemplateStatus(targetOrgId?: string): Promise<{ ok?: boolean; status?: string; error?: string }> {
   let orgId: string;
   let managed = false;

@@ -20,6 +20,7 @@ import { env } from "@/lib/env";
 import { resolveBillingState } from "@/core/billing/billingScope";
 import { bookingIntentEnabled, resolveBookingConfig } from "@/core/org/bookingConfig";
 import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
+import { TEMPLATE_STATUS_SELF_MANAGED } from "@/messaging/whatsapp/waCreds";
 
 export type SetupSeverity = "critical" | "warning";
 
@@ -129,7 +130,10 @@ function resolveSetupNotice(
     //     never get messaged, with no error anywhere. Warn, but do not block:
     //     an owner who created the templates in the Gupshup dashboard themselves
     //     is genuinely fine, and deferring their leads would make things worse.
-    if (typeof status !== "string") {
+    if (status === TEMPLATE_STATUS_SELF_MANAGED) {
+      // Owner-managed templates in their own Gupshup account. Nothing to warn
+      // about and nothing we can verify — see templatesPending().
+    } else if (typeof status !== "string") {
       return {
         severity: "warning",
         title:    "Check your WhatsApp message templates",

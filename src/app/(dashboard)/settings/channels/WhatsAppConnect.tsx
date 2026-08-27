@@ -8,7 +8,9 @@ import {
   startGupshupOnboarding,
   finishGupshupOnboarding,
   refreshGupshupTemplateStatus,
+  confirmSelfManagedTemplates,
 } from "./actions";
+import { DEFAULT_TEMPLATES, CORE_TEMPLATE_KEYS } from "@/messaging/whatsapp/defaultTemplates";
 
 export interface WaStatus {
   phoneNumberId:      string;
@@ -96,6 +98,19 @@ export function WhatsAppConnect({
       {/* ── PRE-CONNECT WARNING view ─────────────────────────────────────── */}
       {view === "warning" && (
         <WarningStep onContinue={() => setView("form")} onCancel={() => setView("status")} />
+      )}
+
+      {/* ── Finish-setup checklist ───────────────────────────────────────────
+          A connected Gupshup number is not a working one. Two things still have
+          to happen inside the customer's own Gupshup account, and BOTH were
+          silently missing before: the callback URL (without it every reply is
+          lost) and the message templates (without them no form lead is ever
+          contacted). They stay on screen until the owner confirms. */}
+      {view === "status" && connected?.provider === "gupshup" && !connected.templateStatus && isAdmin && (
+        <FinishSetup
+          inboundCallbackUrl={inboundCallbackUrl}
+          targetOrgId={targetOrgId}
+        />
       )}
 
       {/* ── FORM view ────────────────────────────────────────────────────── */}
@@ -421,6 +436,118 @@ function Detail({ label, value }: { label: string; value: string }) {
 }
 
 // ── Pre-connect warning / explainer ───────────────────────────────────────────
+
+// Gupshup's template manager, inside the customer's own app.
+const GUPSHUP_TEMPLATES_HINT = "Gupshup dashboard → your app → Templates → Create Template";
+
+function FinishSetup({
+  inboundCallbackUrl,
+  targetOrgId,
+}: {
+  inboundCallbackUrl?: string;
+  targetOrgId?: string;
+}) {
+  const [isPending, start] = useTransition();
+  const [error, setError]  = useState<string | null>(null);
+  const [urlDone, setUrlDone]     = useState(false);
+  const [showTemplates, setShow]  = useState(false);
+
+  const core = DEFAULT_TEMPLATES.filter((t) =>
+    (CORE_TEMPLATE_KEYS as readonly string[]).includes(t.key),
+  );
+
+  function confirm() {
+    setError(null);
+    start(async () => {
+      const r = await confirmSelfManagedTemplates(targetOrgId);
+      if (r.error) setError(r.error);
+    });
+  }
+
+  return (
+    <div className="border border-amber-200 bg-amber-50/60 rounded-xl p-4 space-y-4">
+      <div>
+        <p className="text-sm font-bold text-amber-900">Two things left in your Gupshup account</p>
+        <p className="text-xs text-amber-800/80 mt-0.5 leading-relaxed">
+          Your number is connected. Until these are done, replies will not reach us and leads from a
+          form or ad will not get a first message.
+        </p>
+      </div>
+
+      {/* ── 1. Callback URL ─────────────────────────────────────────────── */}
+      <Step
+        n={3}
+        done={urlDone}
+        title="Paste this callback URL into Gupshup"
+        body="Gupshup dashboard → your app → Webhooks → Callback URL. This is how a customer's reply reaches you; without it every reply is lost."
+      >
+        {inboundCallbackUrl ? (
+          <div className="space-y-2">
+            <CopyField value={inboundCallbackUrl} />
+            <button
+              type="button"
+              onClick={() => setUrlDone(true)}
+              className="text-xs font-semibold text-brand hover:underline"
+            >
+              Done — I pasted it
+            </button>
+          </div>
+        ) : (
+          <p className="text-xs text-gray-500">Reload this page to see your URL.</p>
+        )}
+      </Step>
+
+      {/* ── 2. Templates ────────────────────────────────────────────────── */}
+      <Step
+        n={4}
+        title="Create these three message templates"
+        body={GUPSHUP_TEMPLATES_HINT + ". Use the exact names below — the app looks them up by name. Category: Utility."}
+      >
+        <button
+          type="button"
+          onClick={() => setShow((v) => !v)}
+          className="text-xs font-semibold text-brand hover:underline"
+        >
+          {showTemplates ? "Hide the three templates" : "Show the three templates to copy"}
+        </button>
+
+        {showTemplates && (
+          <div className="mt-2 space-y-3">
+            {core.map((t) => (
+              <div key={t.key} className="bg-white border border-border rounded-lg p-3 space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                  Template name
+                </p>
+                <CopyField value={t.elementName} />
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 pt-1">
+                  Message body
+                </p>
+                <CopyField value={t.content} />
+              </div>
+            ))}
+            <p className="text-xs text-gray-500 leading-relaxed">
+              Each <code className="font-mono">{"{{1}}"}</code> is a blank the app fills in — the
+              lead&rsquo;s name, their phone, the time. Leave them exactly as they are. Approval from
+              Meta usually lands within a few hours.
+            </p>
+          </div>
+        )}
+      </Step>
+
+      {error && <p className="text-xs text-hot">{error}</p>}
+
+      <div className="pt-1 border-t border-amber-200/70">
+        <Button variant="primary" size="sm" onClick={confirm} disabled={isPending}>
+          {isPending ? "Saving…" : "I have created all three templates"}
+        </Button>
+        <p className="text-[11px] text-amber-800/70 mt-1.5 leading-relaxed">
+          We cannot check this for you — template access sits behind a partner account we do not have
+          yet. If one is actually missing, the lead it affects will show the failure on its own page.
+        </p>
+      </div>
+    </div>
+  );
+}
 
 function WarningStep({ onContinue, onCancel }: { onContinue: () => void; onCancel: () => void }) {
   return (
