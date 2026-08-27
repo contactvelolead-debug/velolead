@@ -66,3 +66,6 @@ prisma/migrations/*.sql.bak
 # ── generated ─────────────────────────────────────────────────────────────────
 # 1.1 MB directory dump — regenerated whenever needed, never reviewed in a diff.
 tree.txt
+
+# one-off local probes
+*.tmp.ts
