@@ -87,7 +87,7 @@ export function WhatsAppConnect({
             ) : gupshupAvailable ? (
               <OneClickConnect targetOrgId={targetOrgId} onManual={() => setView("warning")} />
             ) : (
-              <Button variant="primary" onClick={() => setView("warning")}>Connect WhatsApp</Button>
+              <GuidedConnect onEnterDetails={() => setView("form")} onAdvanced={() => setView("warning")} />
             )}
           </div>
         )
@@ -109,6 +109,121 @@ export function WhatsAppConnect({
         />
       )}
     </Card>
+  );
+}
+
+// Gupshup's own dashboard — the page carrying "Create App" and "Begin Go Live".
+// If Gupshup ever moves it, this is the ONLY place to change.
+const GUPSHUP_DASHBOARD_URL = "https://www.gupshup.io/whatsapp/dashboard";
+
+// ── Guided two-step connect (no partner account needed) ───────────────────────
+//
+// This is the path every customer takes until the Gupshup Partner account and
+// Meta's Tech Provider Program are approved — which takes weeks and must not
+// hold the product back. The customer does BOTH steps themselves; nobody here
+// touches their account, whether they have one business or sixty.
+//
+// Step 1 sends them to Gupshup's own self-serve signup, which goes live in under
+// 24 hours and carries a 30-day unverified trial, so Meta's business
+// verification runs in the background instead of blocking them.
+// Step 2 is the same form as before, reframed as "paste what Gupshup gave you"
+// rather than a wall of API fields.
+function GuidedConnect({
+  onEnterDetails,
+  onAdvanced,
+}: {
+  onEnterDetails: () => void;
+  onAdvanced: () => void;
+}) {
+  const [visited, setVisited] = useState(false);
+
+  return (
+    <div className="space-y-4">
+      <div className="space-y-3">
+        <Step
+          n={1}
+          title="Create your WhatsApp app on Gupshup"
+          done={visited}
+          body="Sign in (or sign up — it is free), choose your business WhatsApp number, and complete the short verification. Most numbers go live the same day."
+        >
+          <a
+            href={GUPSHUP_DASHBOARD_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setVisited(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-brand hover:bg-brand-dark text-white text-sm font-bold rounded-lg transition-colors"
+          >
+            Open Gupshup ↗
+          </a>
+        </Step>
+
+        <Step
+          n={2}
+          title="Paste your app name and API key here"
+          body="Gupshup shows both once your app is created. We store the key encrypted and never display it again."
+        >
+          <Button variant={visited ? "primary" : "secondary"} onClick={onEnterDetails}>
+            I have my details
+          </Button>
+        </Step>
+
+        <Step
+          n={3}
+          title="We set up your message templates"
+          body="Nothing for you to do. Your first-contact, follow-up and alert templates are created and submitted automatically."
+        />
+      </div>
+
+      <div className="px-4 py-3 bg-canvas border border-border rounded-xl">
+        <p className="text-sm font-semibold text-ink flex items-center gap-2">
+          One-click connect
+          <span className="px-2 py-0.5 rounded-md bg-brand/10 text-brand text-[10px] font-bold uppercase tracking-wider">
+            Coming soon
+          </span>
+        </p>
+        <p className="text-xs text-gray-500 mt-1 leading-relaxed">
+          We are completing Meta&rsquo;s Tech Provider approval. Once it lands, steps 1 and 2 collapse
+          into a single button and this page will switch over on its own — nothing for you to redo.
+        </p>
+      </div>
+
+      <button
+        type="button"
+        onClick={onAdvanced}
+        className="text-xs text-gray-400 hover:text-ink underline underline-offset-2"
+      >
+        Already on Meta Cloud API? Connect it directly instead
+      </button>
+    </div>
+  );
+}
+
+function Step({
+  n, title, body, done, children,
+}: {
+  n: number;
+  title: string;
+  body: string;
+  done?: boolean;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="flex gap-3">
+      <div
+        className={
+          "shrink-0 w-7 h-7 rounded-full grid place-items-center text-xs font-bold " +
+          (done ? "bg-valid text-white" : "bg-brand/10 text-brand")
+        }
+        aria-hidden
+      >
+        {done ? "✓" : n}
+      </div>
+      <div className="min-w-0 space-y-1.5 pb-1">
+        <p className="text-sm font-semibold text-ink">{title}</p>
+        <p className="text-xs text-gray-500 leading-relaxed">{body}</p>
+        {children}
+      </div>
+    </div>
   );
 }
 
