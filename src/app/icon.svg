@@ -1,0 +1,27 @@
+<!--
+  PLACEHOLDER APP ICON — replace this file with your own and nothing else changes.
+
+  Next.js picks up src/app/icon.* automatically as the browser-tab favicon; there
+  is no path to update anywhere. To swap in your real icon, overwrite this file
+  (icon.svg), or delete it and drop in icon.png / icon.ico instead — any of those
+  filenames works. Keep it square and legible at 16px.
+
+  Colours are Velolead's own brand tokens from tailwind.config.ts:
+    brand #0F766E   brand-light #14B8A6
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Velolead">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#14B8A6"/>
+      <stop offset="100%" stop-color="#0F766E"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded tile: reads as an app icon at any size -->
+  <rect width="64" height="64" rx="15" fill="url(#g)"/>
+
+  <!-- A speech bubble with its tail — the product lives in WhatsApp — carrying a
+       bolt for speed-to-lead. Solid shapes only, so it survives 16px. -->
+  <path d="M32 13c-10.5 0-19 6.9-19 15.4 0 4.9 2.9 9.3 7.4 12.1l-1.9 8.6a1.1 1.1 0 0 0 1.7 1.15l8.4-5.6c1.1.13 2.2.2 3.4.2 10.5 0 19-6.9 19-15.45S42.5 13 32 13Z" fill="#ffffff"/>
+  <path d="M34.6 20.2 25.2 31.1a.8.8 0 0 0 .6 1.32h5.2l-2.1 8.7a.8.8 0 0 0 1.4.7l9.6-11.1a.8.8 0 0 0-.6-1.32h-5.3l2-8.5a.8.8 0 0 0-1.4-.7Z" fill="#0F766E"/>
+</svg>
