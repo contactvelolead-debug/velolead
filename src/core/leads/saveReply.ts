@@ -97,13 +97,32 @@ export async function saveReply({
     return;
   }
 
-  // Enqueue AI classification
-  await bossReady;
-  await boss.send(JOB_NAMES.QUALIFY_LEAD, { leadId }, {
-    retryLimit:   3,
-    retryDelay:   15,
-    retryBackoff: true,
-  });
+  // Enqueue AI classification.
+  //
+  // The message row is already committed and the lead is already QUALIFYING. If
+  // this throws, the caller's webhook answers non-2xx and the provider
+  // redelivers, which recovers the lead — at the cost of a duplicate inbound row,
+  // since nothing here dedups on channelMessageId. That trade is right (a lead
+  // that is never answered is far worse than a repeated line in the transcript),
+  // but the failure must not be invisible: without an Event the lead simply sits
+  // in QUALIFYING for ever, looking like the AI is thinking.
+  try {
+    await bossReady;
+    await boss.send(JOB_NAMES.QUALIFY_LEAD, { leadId }, {
+      retryLimit:   3,
+      retryDelay:   15,
+      retryBackoff: true,
+    });
+  } catch (err) {
+    await db.event.create({
+      data: {
+        orgId, leadId, type: "FAILED",
+        meta: { step: "qualify_enqueue", error: String(err) },
+      },
+    }).catch(() => undefined); // the throw below is what matters
+    logger.error({ leadId, channel, err: String(err) }, "saveReply: could not enqueue qualification — rethrowing so the reply is redelivered");
+    throw err;
+  }
 
   logger.info({ leadId, channel }, "Reply saved → qualify-lead enqueued");
 }

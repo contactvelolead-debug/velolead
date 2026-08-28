@@ -87,5 +87,17 @@ export async function pollAllIndiaMart(): Promise<void> {
     return;
   }
 
-  await Promise.allSettled(sources.map((s) => pollOne(s.id)));
+  // allSettled so one broken source cannot stop the others — but the rejections
+  // must be READ. Discarding them meant a source that failed every cycle looked
+  // exactly like one with no new leads, and could stay broken for days unnoticed.
+  // The cursor is only advanced after a successful fetch, so the next run
+  // re-covers the same window; what was missing was any way to know.
+  const results = await Promise.allSettled(sources.map((s) => pollOne(s.id)));
+  const failed = results
+    .map((r, i) => (r.status === "rejected" ? { sourceId: sources[i].id, reason: String(r.reason) } : null))
+    .filter(Boolean);
+
+  if (failed.length) {
+    logger.error({ failed, total: sources.length }, "pollAllIndiaMart: some sources failed this cycle");
+  }
 }

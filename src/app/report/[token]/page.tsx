@@ -4,6 +4,7 @@ import { getOrgStats, type OrgStats } from "@/core/analytics/orgStats";
 import { db } from "@/db/prisma";
 import { PrintButton } from "../PrintButton";
 import { StatCard, Card, Table, Badge } from "@/components/ui";
+import { istMonthRange } from "@/core/analytics/istMonth";
 
 export const dynamic = "force-dynamic";
 
@@ -32,8 +33,10 @@ export default async function ReportPage({ params }: { params: { token: string }
   if (!parsed) notFound();
 
   const { orgId, month } = parsed;
-  const from = new Date(`${month}-01T00:00:00.000Z`);
-  const to = new Date(from); to.setUTCMonth(to.getUTCMonth() + 1); to.setUTCMilliseconds(-1);
+  // The SAME IST month boundaries the dashboard uses. This is the page an owner
+  // forwards to their client or their boss, so a report that counted a different
+  // month from the dashboard it was shared from is worse than no report at all.
+  const { from, to } = istMonthRange(month);
 
   const [stats, org] = await Promise.all([
     getOrgStats(orgId, from, to),

@@ -46,7 +46,11 @@ function timeAgo(date: Date): string {
 }
 
 function greeting(): string {
-  const h = new Date().getUTCHours();
+  // IST, not UTC. The server runs in UTC, so an Indian owner opening the app at
+  // 9am was greeted with "Good morning" only until 5:30am their time, and got
+  // "Good evening" from half past midnight. Small, but it is the first line
+  // they read every day.
+  const h = new Date(Date.now() + (5 * 60 + 30) * 60_000).getUTCHours();
   if (h < 12) return "morning";
   if (h < 17) return "afternoon";
   return "evening";
