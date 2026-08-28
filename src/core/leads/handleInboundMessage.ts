@@ -236,9 +236,20 @@ async function resolveOwnerOrgId(
   }
 
   // Last resort: the global env default owner number.
+  //
+  // Scoped to the resolved tenant, ALWAYS. Without a tenant this used to pick the
+  // most-recently-alerted org across the WHOLE database, so a deployment that set
+  // OWNER_WHATSAPP_NUMBER could route one customer's owner command — "won",
+  // "lost", "snooze" — onto a completely different customer's lead. Nothing in
+  // the env schema stops that number being set in production.
+  //
+  // If the business number did not resolve a tenant we simply do not know whose
+  // owner this is, and guessing is the one thing multi-tenant inbound must never
+  // do. Fall through: the message is then handled as a lead reply, which is
+  // org-scoped and fails closed on its own.
   const envOwner = normalizeWaNumber(env.OWNER_WHATSAPP_NUMBER);
-  if (envOwner && senderNormalized === envOwner) {
-    const chosen = await mostRecentlyAlertedOrg(tenantOrgId ? [tenantOrgId] : undefined);
+  if (envOwner && senderNormalized === envOwner && tenantOrgId) {
+    const chosen = await mostRecentlyAlertedOrg([tenantOrgId]);
     if (chosen) {
       logger.warn(
         { senderNormalized },
@@ -250,9 +261,12 @@ async function resolveOwnerOrgId(
   return null;
 }
 
-async function mostRecentlyAlertedOrg(orgIds?: string[]): Promise<string | null> {
+// orgIds is REQUIRED. It was optional, and the one caller that omitted it turned
+// this into a database-wide search — see the note at the env-owner fallback.
+async function mostRecentlyAlertedOrg(orgIds: string[]): Promise<string | null> {
+  if (orgIds.length === 0) return null;
   const ev = await db.event.findFirst({
-    where:   { type: "ALERTED", ...(orgIds ? { orgId: { in: orgIds } } : {}) },
+    where:   { type: "ALERTED", orgId: { in: orgIds } },
     orderBy: { createdAt: "desc" },
     select:  { orgId: true },
   });

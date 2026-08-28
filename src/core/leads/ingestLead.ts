@@ -24,6 +24,45 @@ export interface IngestResult {
  * The UNIQUE(orgId, providerLeadId) constraint is the real race-condition guard;
  * the pre-check is an optimisation that avoids a round-trip in the happy path.
  */
+/**
+ * Make sure a lead that already exists actually has a job behind it.
+ *
+ * The gap this closes: the Lead row and its INGESTED event commit in one
+ * transaction, and the job is enqueued AFTER that. If boss.send throws — pg-boss
+ * restarting, the database briefly unavailable — the row is committed with no job.
+ * The caller then 500s, the provider retries, and the retry lands on a dedup path
+ * that used to return `duplicate: true` immediately. The lead stayed at INGESTED
+ * for ever: captured, visible, and never answered. That is precisely the failure
+ * this whole module exists to prevent.
+ *
+ * Enqueue only when no JOB_QUEUED event exists, so an ordinary duplicate — the
+ * same person arriving twice from two sources — is still a genuine no-op and is
+ * never processed twice.
+ */
+async function ensureQueued(leadId: string, orgId: string): Promise<void> {
+  const queued = await db.event.findFirst({
+    where:  { leadId, type: "JOB_QUEUED" },
+    select: { id: true },
+  });
+  if (queued) return;
+
+  logger.warn({ leadId }, "ingestLead: existing lead has no queued job — recovering");
+  try {
+    await bossReady;
+    await boss.send(JOB_NAMES.HANDLE_NEW_LEAD, { leadId }, {
+      retryLimit: 5, retryDelay: 30, retryBackoff: true,
+    });
+    await db.event.create({
+      data: { orgId, leadId, type: "JOB_QUEUED", meta: { job: "handle-new-lead", recovered: true } },
+    });
+  } catch (err) {
+    // Still visible as INGESTED-with-no-JOB_QUEUED, and the next delivery of the
+    // same lead will try again. Never throw: a failed recovery must not turn a
+    // duplicate into a 500 and stop the caller acknowledging the webhook.
+    logger.error({ leadId, err: String(err) }, "ingestLead: could not recover a missing job");
+  }
+}
+
 export async function ingestLead(lead: NormalizedLead): Promise<IngestResult> {
   // ── 1. Dedup check ─────────────────────────────────────────────────────────
   // Only meaningful when the source gave us a stable external ID.
@@ -40,6 +79,7 @@ export async function ingestLead(lead: NormalizedLead): Promise<IngestResult> {
     });
     if (existing) {
       logger.info({ leadId: existing.id }, "Duplicate lead — no-op");
+      await ensureQueued(existing.id, lead.orgId);
       return { leadId: existing.id, duplicate: true };
     }
   }
@@ -57,6 +97,7 @@ export async function ingestLead(lead: NormalizedLead): Promise<IngestResult> {
     });
     if (recent) {
       logger.info({ leadId: recent.id, phone: lead.phone }, "Duplicate phone within 24h — merging (no new thread)");
+      await ensureQueued(recent.id, lead.orgId);
       return { leadId: recent.id, duplicate: true };
     }
   }

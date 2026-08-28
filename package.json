@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "tsx --env-file=.env.local --test tests/ownerNotify.test.ts tests/booking.test.ts tests/nudgeConfig.test.ts tests/whatsappInbound.test.ts tests/inboundScreener.test.ts tests/billingScope.test.ts tests/requireManagedOrg.test.ts tests/findLead.test.ts tests/sentry-disabled.test.ts tests/sentry-enabled.test.ts tests/orgStats.equiv.test.ts tests/repStats.equiv.test.ts tests/leadTrend.test.ts tests/cronLock.test.ts tests/rateLimit.test.ts tests/gupshupProvider.test.ts tests/gupshupOnboarding.test.ts tests/gupshupTemplates.test.ts tests/websiteForm.test.ts tests/selfManagedTemplates.test.ts src/sources/email/detectFacebook.test.ts src/sources/email/normalizeInboundEmail.test.ts",
+    "test": "tsx --env-file=.env.local --test tests/ownerNotify.test.ts tests/booking.test.ts tests/nudgeConfig.test.ts tests/whatsappInbound.test.ts tests/inboundScreener.test.ts tests/billingScope.test.ts tests/requireManagedOrg.test.ts tests/findLead.test.ts tests/sentry-disabled.test.ts tests/sentry-enabled.test.ts tests/orgStats.equiv.test.ts tests/repStats.equiv.test.ts tests/leadTrend.test.ts tests/cronLock.test.ts tests/rateLimit.test.ts tests/gupshupProvider.test.ts tests/gupshupOnboarding.test.ts tests/gupshupTemplates.test.ts tests/websiteForm.test.ts tests/selfManagedTemplates.test.ts tests/ingestRecovery.test.ts src/sources/email/detectFacebook.test.ts src/sources/email/normalizeInboundEmail.test.ts",
     "test:accuracy": "tsx --env-file=.env.local tests/accuracy/runHarness.ts",
     "postinstall": "prisma generate",
     "worker": "tsx watch --env-file=.env.local worker/index.ts",
