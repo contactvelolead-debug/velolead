@@ -38,7 +38,7 @@ export async function callClaude(
 
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
-      return await withTimeout(invoke(systemPrompt, userContent), timeoutMs);
+      return await withTimeout((signal) => invoke(systemPrompt, userContent, signal), timeoutMs);
     } catch (err) {
       lastErr = err;
       logger.warn({ attempt, err: String(err) }, "llmClient: call failed");
@@ -49,27 +49,41 @@ export async function callClaude(
   throw lastErr;
 }
 
-async function invoke(system: string, user: string): Promise<string> {
-  const res = await getClient().messages.create({
-    model:      MODEL,
-    max_tokens: MAX_TOKENS,
-    system,
-    messages: [{ role: "user", content: user }],
-  });
+async function invoke(system: string, user: string, signal?: AbortSignal): Promise<string> {
+  // The signal is what makes the timeout mean something. Without it, racing the
+  // promise against a timer only stopped US waiting — the request kept running to
+  // completion on Anthropic's side and was billed in full, and then the retry
+  // above sent a SECOND one. Every timeout cost two calls and produced no answer.
+  const res = await getClient().messages.create(
+    {
+      model:      MODEL,
+      max_tokens: MAX_TOKENS,
+      system,
+      messages: [{ role: "user", content: user }],
+    },
+    { signal },
+  );
   const block = res.content[0];
   if (block.type !== "text") throw new Error("Claude returned a non-text block");
   return block.text;
 }
 
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+/**
+ * Run one LLM call with a deadline, ABORTING it when the deadline passes.
+ *
+ * `run` receives the signal and must hand it to the SDK; otherwise this degrades
+ * back into "stop waiting, keep paying".
+ */
+function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
+  const controller = new AbortController();
   return new Promise((resolve, reject) => {
-    const t = setTimeout(
-      () => reject(new Error(`LLM call timed out after ${ms} ms`)),
-      ms
-    );
-    p.then(
+    const t = setTimeout(() => {
+      controller.abort();
+      reject(new Error(`LLM call timed out after ${ms} ms`));
+    }, ms);
+    run(controller.signal).then(
       (v) => { clearTimeout(t); resolve(v); },
-      (e) => { clearTimeout(t); reject(e); }
+      (e) => { clearTimeout(t); reject(e); },
     );
   });
 }

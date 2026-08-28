@@ -57,7 +57,11 @@ async function fetchInvoices(subId: string): Promise<InvoiceRow[]> {
 // catalog amount if Razorpay is unconfigured or the fetch fails.
 
 async function fetchPlanAmountPaise(planKey: PlanKey): Promise<number> {
-  const plan   = PLAN_CATALOG[planKey];
+  const plan = PLAN_CATALOG[planKey];
+  // Unreachable today — every caller derives its keys from the catalog itself —
+  // but a tier added without its yearly twin would take the WHOLE billing page
+  // down with a TypeError, and a customer who cannot reach billing cannot pay.
+  if (!plan) return 0;
   const planId = plan.razorpayPlanId();
   if (!planId || !isRazorpayConfigured()) return plan.amountPaise;
   try {

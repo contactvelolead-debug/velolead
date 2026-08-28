@@ -26,6 +26,7 @@ import { createHmac, timingSafeEqual } from "crypto";
 import { Prisma } from "@prisma/client";
 import { env } from "@/lib/env";
 import { db } from "@/db/prisma";
+import { reportError } from "@/lib/reportError";
 import { logger } from "@/lib/logger";
 import { handleSubscriptionEvent } from "@/core/billing/handleSubscriptionEvent";
 
@@ -126,8 +127,22 @@ export async function POST(req: NextRequest) {
     // Return 500 so Razorpay retries. The idempotency row prevents double-processing
     // once the handler eventually succeeds.
     if (eventId) {
-      // Roll back idempotency row so the retry can re-insert it.
-      await db.processedWebhookEvent.delete({ where: { id: eventId } }).catch(() => null);
+      // Roll back the idempotency row so the retry can re-insert it and actually
+      // run. If THIS fails the row survives, every retry sees the event as
+      // already processed and skips it, and a real billing event — a payment, a
+      // cancellation — is never applied. Swallowing that made it invisible, so
+      // escalate: the row has to be removed by hand for the retry to work.
+      try {
+        await db.processedWebhookEvent.delete({ where: { id: eventId } });
+      } catch (rollbackErr) {
+        reportError(rollbackErr, {
+          route: "razorpay/webhook",
+          eventId,
+          event,
+          alert: "idempotency-rollback-failed",
+          impact: "Razorpay will retry, see this event as already processed, and skip it. Delete the ProcessedWebhookEvent row to let the retry through.",
+        });
+      }
     }
     return new Response("Internal Server Error", { status: 500 });
   }

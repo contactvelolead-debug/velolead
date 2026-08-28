@@ -17,6 +17,7 @@ import { handleInboundMessage } from "@/core/leads/handleInboundMessage";
 import { rateLimit, clientIp } from "@/lib/rateLimit";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
+import { reportError } from "@/lib/reportError";
 
 // Defense in depth: this route is already HMAC-verified, but cap per-IP delivery
 // volume so a leaked/abused signature can't fan out unbounded work. A single Meta
@@ -95,8 +96,17 @@ export async function POST(req: NextRequest) {
 
   const parsed = waPayloadSchema.safeParse(payload);
   if (!parsed.success) {
-    // Unknown shape — ack anyway (Meta retries on non-200)
-    logger.warn({ errors: parsed.error.flatten() }, "WhatsApp reply: unrecognised payload shape");
+    // Ack anyway — a non-200 makes Meta retry a shape we cannot parse, for ever.
+    // But this is not a warning-level event: if Meta ever changes the envelope,
+    // EVERY inbound reply lands here and is discarded, and the only symptom is
+    // that customers quietly stop getting answers. Escalate so it is noticed on
+    // the first message rather than the thousandth.
+    reportError(new Error("WhatsApp reply: unrecognised payload shape"), {
+      route:  "replies/whatsapp",
+      errors: parsed.error.flatten(),
+      alert:  "inbound-payload-unparseable",
+      impact: "Inbound WhatsApp replies matching this shape are being discarded.",
+    });
     return NextResponse.json({ received: true });
   }
 
