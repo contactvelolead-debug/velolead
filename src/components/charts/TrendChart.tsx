@@ -21,9 +21,20 @@ const BAR_W = 6;
 const GAP = 4;
 const H = 100;
 
-function localDateKey(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+// India has no DST, so a fixed offset is exact — the same constant the server,
+// the booking slots and the billing month all use.
+const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+
+/**
+ * The IST day an instant falls in, as "YYYY-MM-DD".
+ *
+ * This read the VIEWER'S clock. The server buckets in IST, so any viewer outside
+ * India — an agency owner travelling, anyone testing from abroad — asked for keys
+ * that no bucket carried and saw a chart of zeros. Reading IST on both sides makes
+ * the axis mean the same thing wherever it is opened.
+ */
+function istDateKey(d: Date): string {
+  return new Date(d.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
 }
 
 function shortDate(key: string): string {
@@ -40,7 +51,7 @@ export function TrendChart({ points, rangeDays = 30, className }: TrendChartProp
   for (let i = rangeDays - 1; i >= 0; i--) {
     const d = new Date();
     d.setDate(d.getDate() - i);
-    const key = localDateKey(d);
+    const key = istDateKey(d);
     const p = byDate.get(key);
     days.push({ key, leads: p?.leads ?? 0, converted: p?.converted ?? 0 });
   }

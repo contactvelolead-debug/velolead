@@ -58,3 +58,31 @@ test("month validation", () => {
   assert.equal(isValidMonth("2026-8"), false);
   assert.equal(isValidMonth(undefined), false);
 });
+
+// ── Trend-chart day keys ────────────────────────────────────────────────────
+// The server buckets leads by the IST day (date_trunc AT TIME ZONE
+// 'Asia/Kolkata'). The chart must build the same keys, or a late-night lead
+// lands on the wrong bar — and for a viewer outside India, on no bar at all.
+
+const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+const istDateKey = (d: Date) => new Date(d.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+
+test("a 02:00 IST lead belongs to that IST day, not the previous UTC one", () => {
+  const at2am = new Date("2026-08-04T20:30:00Z"); // 02:00 IST on the 5th
+  assert.equal(istDateKey(at2am), "2026-08-05");
+  assert.equal(at2am.toISOString().slice(0, 10), "2026-08-04"); // what UTC bucketing gave
+});
+
+test("23:30 IST stays on the same IST day", () => {
+  assert.equal(istDateKey(new Date("2026-08-05T18:00:00Z")), "2026-08-05");
+});
+
+test("the key does not move with the viewer's timezone", () => {
+  const before = process.env.TZ;
+  const d = new Date("2026-08-04T20:30:00Z");
+  for (const tz of ["UTC", "America/New_York", "Asia/Kolkata", "Australia/Sydney"]) {
+    process.env.TZ = tz;
+    assert.equal(istDateKey(d), "2026-08-05", `wrong under TZ=${tz}`);
+  }
+  process.env.TZ = before;
+});

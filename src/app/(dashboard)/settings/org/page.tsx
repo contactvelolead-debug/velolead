@@ -16,7 +16,7 @@ const LANGUAGE_OPTIONS = [
 export default async function OrgSettingsPage({
   searchParams,
 }: {
-  searchParams?: { saved?: string };
+  searchParams?: { saved?: string; error?: string };
 }) {
   const { orgId } = await requireOrg();
 
@@ -53,6 +53,7 @@ export default async function OrgSettingsPage({
   const priceDisclosureOn = business.priceDisclosure !== false;
 
   const justSaved   = searchParams?.saved === "1";
+  const saveFailed  = searchParams?.error === "invalid";
   const webhookUrl  = `${env.NEXT_PUBLIC_APP_URL}/api/webhooks/inbound/${org.ingestKey}`;
 
   return (
@@ -65,6 +66,12 @@ export default async function OrgSettingsPage({
       {justSaved && (
         <div className="flex items-center gap-2 px-4 py-3 bg-green-50 border border-green-200 rounded-xl text-sm font-semibold text-green-700">
           ✓ Settings saved.
+        </div>
+      )}
+
+      {saveFailed && (
+        <div className="px-4 py-2.5 bg-red-50 border border-red-200 rounded-xl text-sm font-semibold text-red-800">
+          Couldn&rsquo;t save — one of the fields wasn&rsquo;t valid. Check the phone number and try again.
         </div>
       )}
 

@@ -58,7 +58,17 @@ export async function updateOrgSettings(formData: FormData): Promise<void> {
     faqs:                formData.get("faqs") ?? undefined,
     priceDisclosure:     formData.get("priceDisclosure") ?? undefined,
   });
-  if (!parsed.success) return; // validation errors: silently ignore (client HTML5 prevents this)
+  if (!parsed.success) {
+    // Was a bare `return`, on the assumption that browser validation makes this
+    // unreachable. It is not: the agency's per-client form renders a focused
+    // subset of these fields, a paste can defeat a pattern attribute, and any
+    // client without HTML5 validation posts straight through. The owner then
+    // pressed Save, saw the page come back unchanged, and believed it saved.
+    // Redirect with a reason, the same way success redirects with ?saved=1.
+    redirect(
+      (managed ? `/agency/client/${orgId}/settings` : "/settings/org") + "?error=invalid",
+    );
+  }
 
   // Merge into the existing JSON config so routing / followUp settings survive.
   const existing = await db.organization.findUnique({

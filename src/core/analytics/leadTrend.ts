@@ -26,7 +26,11 @@ export async function getLeadTrend(
     Array<{ date: string; leads: number; converted: number }>
   >`
     SELECT
-      to_char(date_trunc('day', "createdAt"), 'YYYY-MM-DD') AS date,
+      -- Bucket by the IST day, not the database session's timezone (UTC). A lead
+      -- created at 02:00 IST is 20:30 UTC the PREVIOUS day, so grouping in UTC put
+      -- every late-night enquiry on the wrong bar — and late-night enquiries are
+      -- exactly what this product exists to answer.
+      to_char(date_trunc('day', "createdAt" AT TIME ZONE 'Asia/Kolkata'), 'YYYY-MM-DD') AS date,
       COUNT(*)::int AS leads,
       COUNT(*) FILTER (WHERE "status" = 'CONVERTED')::int AS converted
     FROM "Lead"
