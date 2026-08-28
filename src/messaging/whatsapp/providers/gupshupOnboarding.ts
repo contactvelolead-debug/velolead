@@ -91,6 +91,7 @@ async function partnerToken(): Promise<string> {
 async function partnerFetch(
   path: string,
   init: { method: string; form?: Record<string, string> },
+  retried = false,
 ): Promise<unknown> {
   const token = await partnerToken();
   const res = await fetchWithTimeout(`${base()}${path}`, {
@@ -102,6 +103,18 @@ async function partnerFetch(
     body: init.form ? new URLSearchParams(init.form).toString() : undefined,
   });
   const data = (await res.json().catch(() => null)) as unknown;
+
+  // A rejected token must not be reused for the rest of its TTL. The cache holds
+  // one for 12 hours; if Gupshup invalidates it earlier — a partner password
+  // change, a revoked session — every partner call after that failed for the
+  // remainder of the window, and the only cure was restarting the process.
+  // Clear it and retry ONCE with a fresh token.
+  if ((res.status === 401 || res.status === 403) && !retried) {
+    cachedToken = null;
+    logger.warn({ path, status: res.status }, "gupshupOnboarding: partner token rejected — refreshing and retrying once");
+    return partnerFetch(path, init, true);
+  }
+
   if (!res.ok) {
     const detail = pickStr(data, "message", "status") ?? `HTTP ${res.status}`;
     throw new GupshupOnboardingError(`${init.method} ${path} failed: ${detail}`);

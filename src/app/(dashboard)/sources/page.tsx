@@ -45,6 +45,14 @@ function sourceStatus(
   if (!isActive) return { label: "Inactive", variant: "cancelled" };
   const cfg = config as Record<string, unknown> | null;
   if (cfg?.needsReconnect) return { label: "Reconnect needed", variant: "suspect" };
+  // A Meta page whose leadgen webhook subscription failed. connectPage stores the
+  // outcome but creates the LeadSource either way, so without this the source
+  // showed "Live" while Meta was never going to deliver a single lead — the owner
+  // watches a green badge and waits for leads that cannot arrive. Only false is
+  // treated as broken: undefined means a source that has no webhook step at all.
+  if (cfg?.webhookSubscribed === false) {
+    return { label: "Not receiving leads", variant: "suspect" };
+  }
   if (cfg?.apiKey === undefined && cfg !== null && Object.keys(cfg).length === 0) {
     return { label: "Not configured", variant: "unknown" };
   }

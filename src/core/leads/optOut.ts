@@ -41,6 +41,17 @@ export async function addOptOut(orgId: string, phone: string, reason = "stop_key
     });
     logger.info({ orgId, phone, reason }, "optOut: phone suppressed — no further messages to this lead");
   } catch (err) {
-    logger.error({ orgId, phone, err: String(err) }, "optOut: failed to record suppression");
+    // RETHROW. Swallowing this was the worst kind of silent failure in the whole
+    // pipeline: the caller believed the suppression was recorded, so the webhook
+    // acknowledged the STOP and the provider never resent it — and the next
+    // outbound message went to somebody who had explicitly asked us to stop.
+    // That is a WhatsApp policy breach, and the blocks it earns degrade the
+    // number's quality rating for every other lead on it.
+    //
+    // Throwing makes the inbound webhook answer non-2xx, so the provider
+    // redelivers the STOP and the suppression is recorded on the retry. A
+    // duplicate STOP is harmless — the upsert is idempotent.
+    logger.error({ orgId, phone, err: String(err) }, "optOut: failed to record suppression — rethrowing so the STOP is redelivered");
+    throw err;
   }
 }
