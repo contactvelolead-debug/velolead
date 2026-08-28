@@ -264,8 +264,32 @@ export async function confirmAppointment({
     }
   }
 
-  const ownerVia  = await notifyOwnerBooked(lead, slot, now, waCreds);
-  const reminders = await scheduleReminders(appointment.id, slot, now);
+  // The appointment is already CONFIRMED and the lead has been told, so from here
+  // nothing may throw away the record of it. Notifying the owner and scheduling
+  // reminders both reach the network (WhatsApp, pg-boss); a failure in either used
+  // to bubble out BEFORE APPOINTMENT_BOOKED was written, leaving a booking that
+  // exists in the Appointment table but appears nowhere in the lead's history —
+  // and, on a job retry, a second confirmation to the lead.
+  //
+  // Both are best-effort. What actually went wrong is recorded in the event, so a
+  // booking with no reminders is visible rather than silently unprotected.
+  let ownerVia: Awaited<ReturnType<typeof notifyOwnerBooked>> = null;
+  let reminders = 0;
+  const sideEffectErrors: string[] = [];
+
+  try {
+    ownerVia = await notifyOwnerBooked(lead, slot, now, waCreds);
+  } catch (err) {
+    sideEffectErrors.push(`ownerNotify: ${String(err)}`);
+    logger.error({ leadId: lead.id, err: String(err) }, "confirmAppointment: owner notify threw — booking stands");
+  }
+
+  try {
+    reminders = await scheduleReminders(appointment.id, slot, now);
+  } catch (err) {
+    sideEffectErrors.push(`reminders: ${String(err)}`);
+    logger.error({ leadId: lead.id, err: String(err) }, "confirmAppointment: reminder scheduling threw — booking stands");
+  }
 
   await db.event.create({
     data: {
@@ -276,6 +300,7 @@ export async function confirmAppointment({
         via:           choice.via,
         ownerNotified: ownerVia,
         reminders,
+        ...(sideEffectErrors.length ? { sideEffectErrors } : {}),
       },
     },
   });

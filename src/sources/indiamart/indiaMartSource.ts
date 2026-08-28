@@ -50,13 +50,31 @@ export type ImRawLead = z.infer<typeof imLeadSchema>;
 
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 
+// India has no DST, so a fixed offset is exact — the same constant the rest of the
+// codebase uses for IST.
+const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+
+/**
+ * Format an instant as IndiaMART expects it: IST wall-clock, `DD-Mon-YYYY HH:MM:SS`.
+ *
+ * This used to read the LOCAL clock (getDate, getHours, …). On the server that is
+ * UTC, so a poll window meaning "up to 18:00 UTC" was rendered "18:00" and
+ * IndiaMART read it back as 18:00 IST — 12:30 UTC. Every poll therefore asked for
+ * a window ending five and a half hours EARLIER than intended, and every lead that
+ * arrived inside that gap was never fetched. It looked like IndiaMART sending
+ * fewer leads, not like a bug.
+ *
+ * Shift into IST, then read with the UTC getters, so the output does not depend on
+ * where the server happens to run.
+ */
 export function toImDate(d: Date): string {
-  const dd  = d.getDate().toString().padStart(2, "0");
-  const mon = MONTHS[d.getMonth()];
-  const yy  = d.getFullYear();
-  const hh  = d.getHours().toString().padStart(2, "0");
-  const mm  = d.getMinutes().toString().padStart(2, "0");
-  const ss  = d.getSeconds().toString().padStart(2, "0");
+  const ist = new Date(d.getTime() + IST_OFFSET_MS);
+  const dd  = ist.getUTCDate().toString().padStart(2, "0");
+  const mon = MONTHS[ist.getUTCMonth()];
+  const yy  = ist.getUTCFullYear();
+  const hh  = ist.getUTCHours().toString().padStart(2, "0");
+  const mm  = ist.getUTCMinutes().toString().padStart(2, "0");
+  const ss  = ist.getUTCSeconds().toString().padStart(2, "0");
   return `${dd}-${mon}-${yy} ${hh}:${mm}:${ss}`;
 }
 
