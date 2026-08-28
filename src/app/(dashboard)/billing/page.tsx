@@ -378,6 +378,27 @@ export default async function BillingPage({
         </p>
       </div>
 
+      {/* Set the expectation where the price is decided, not after the first
+          Gupshup invoice. A customer who discovers a second bill later assumes it
+          was concealed; one who was told up front reads it as ordinary. */}
+      <Card className="bg-canvas">
+        <p className="text-sm font-bold text-ink">What your plan covers — and what it doesn&rsquo;t</p>
+        <p className="text-xs text-gray-600 leading-relaxed mt-1.5">
+          Your plan covers everything Velolead does: answering every lead in under a minute,
+          qualifying them, booking times, alerting you, and the dashboard.
+        </p>
+        <p className="text-xs text-gray-600 leading-relaxed mt-2">
+          <b className="text-ink">WhatsApp message charges are billed separately by Gupshup</b>,
+          from your own account — Meta&rsquo;s published rate is about ₹0.14 a message including
+          GST, and replying within 24 hours of a lead messaging you is free. Expect roughly
+          ₹100–200 a month at 100 leads. <b className="text-ink">We add no markup.</b>
+        </p>
+        <p className="text-xs text-gray-500 leading-relaxed mt-2">
+          The WhatsApp account stays in your name, so your number and your message history are
+          yours to keep.
+        </p>
+      </Card>
+
       <p className="text-center text-xs text-gray-400">
         Need help? Email <a href="mailto:support@velolead.in" className="text-gray-500 hover:underline">support@velolead.in</a>
         {" · "}

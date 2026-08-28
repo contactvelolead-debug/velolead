@@ -154,12 +154,45 @@ function GuidedConnect({
 
   return (
     <div className="space-y-4">
+      {/* Said BEFORE the button, not after. Whoever clicks through is about to be
+          asked for a payment method by Gupshup, and finding that out on their
+          site — with no warning from us — reads as a hidden charge. It is not
+          hidden, it is just not ours to take. */}
+      <div className="border border-border bg-canvas rounded-xl p-4 space-y-2">
+        <p className="text-sm font-bold text-ink">Before you start — who charges you for what</p>
+        <p className="text-xs text-gray-600 leading-relaxed">
+          Gupshup will ask you to add a payment method. That is normal, and the money goes to them
+          and Meta, not to us.
+        </p>
+        <ul className="text-xs text-gray-600 space-y-1.5 pt-0.5">
+          <li>
+            <b className="text-ink">Your Velolead plan</b> covers the AI that answers and qualifies
+            every lead, the booking, the alerts and the dashboard.
+          </li>
+          <li>
+            <b className="text-ink">Gupshup and Meta</b> charge for the WhatsApp messages
+            themselves, billed to your own Gupshup wallet. Meta&rsquo;s published rate is about
+            ₹0.14 a message including GST; when a lead messages you first, replying inside the next
+            24&nbsp;hours is free.
+          </li>
+          <li>
+            <b className="text-ink">Roughly what to expect:</b> around ₹100–200 a month at 100
+            leads, ₹300–600 at 300. It scales with how much you actually send.
+          </li>
+        </ul>
+        <p className="text-xs text-gray-500 leading-relaxed pt-1">
+          <b className="text-ink">We add no markup on any of it.</b> The account is yours, so the
+          number, the message history and the rates stay yours — and if you ever leave Velolead,
+          your WhatsApp number does not go with us.
+        </p>
+      </div>
+
       <div className="space-y-3">
         <Step
           n={1}
           title="Create your WhatsApp app on Gupshup"
           done={visited}
-          body="Sign in (or sign up — it is free), choose your business WhatsApp number, and complete the short verification. Most numbers go live the same day."
+          body="Sign up (free), choose your business WhatsApp number, and complete the short verification. Gupshup will ask for a payment method for the message charges above. Most numbers go live the same day."
         >
           <a
             href={GUPSHUP_DASHBOARD_URL}
