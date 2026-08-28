@@ -174,13 +174,24 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ received: true, ...result });
   } catch (err) {
-    // Log loudly (raw fields included so the lead is recoverable from logs) but
-    // return 200 — a 5xx would make the provider re-send the same email forever.
+    // 503, NOT 200 — so the provider retries and the lead survives.
+    //
+    // Everything that can fail on the way here has already been handled: the
+    // Facebook detector is pure, and parseLeadEmail is written to never throw
+    // (regex fallback inside). So the ONLY errors that reach this catch are
+    // infrastructure — Postgres unreachable, pg-boss mid-restart — which is
+    // exactly the case a redelivery fixes.
+    //
+    // Returning 200 acknowledged the email and threw the lead away on the first
+    // transient blip, leaving it recoverable only by reading server logs. The
+    // "provider retries forever" worry does not apply to a transient fault: the
+    // next attempt succeeds. Raw fields stay in the log either way, so a lead is
+    // still recoverable if every retry is exhausted.
     logger.error(
       { err: String(err), to, from, subject, text: text?.slice(0, 2000) },
-      "Lead email: ingest FAILED — returning 200 to stop provider retries",
+      "Lead email: ingest FAILED — returning 503 so the provider redelivers",
     );
-    return NextResponse.json({ received: true });
+    return NextResponse.json({ error: "Temporary failure — please retry" }, { status: 503 });
   }
 }
 

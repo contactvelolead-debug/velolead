@@ -8,6 +8,7 @@ import { hasWhatsApp } from "@/messaging/whatsapp/waCreds";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
 import { isOptedOut } from "@/core/leads/optOut";
 import { db } from "@/db/prisma";
+import { reportError } from "@/lib/reportError";
 
 // WhatsApp only permits free-form ("session") text within 24h of the lead's last
 // inbound WhatsApp message. Outside it, only pre-approved templates are allowed.
@@ -96,7 +97,12 @@ export async function sendMessage(
     return { error: "WhatsApp send failed — check WhatsApp configuration and try again." };
   }
 
-  // Persist the outbound message — same pattern as handleNewLead.ts
+  // The message is ALREADY delivered. From here nothing may report failure to the
+  // owner, because the only thing they can do with an error is press send again —
+  // and the lead would receive it twice, in the owner's own words. Persisting is
+  // best-effort; a missing history row is a smaller harm than a duplicate message
+  // to a customer, and the failure is escalated rather than hidden.
+  try {
   await db.$transaction(async (tx) => {
     const convo = await tx.conversation.upsert({
       where:  { leadId },
@@ -114,6 +120,19 @@ export async function sendMessage(
       },
     });
   });
+  } catch (err) {
+    reportError(err, {
+      action: "sendMessage",
+      leadId,
+      channelMessageId: waId,
+      alert: "message-delivered-but-unsaved",
+      impact: "The lead received this message; it is missing from the conversation history.",
+    });
+    revalidatePath(`/leads/${leadId}`);
+    // A notice, not an error: the UI treats a notice as "sent, with something to
+    // know", which is exactly the truth here.
+    return { notice: "Sent — but we couldn't save it to the conversation below. Please don't send it again." };
+  }
 
   revalidatePath(`/leads/${leadId}`);
   return {};
