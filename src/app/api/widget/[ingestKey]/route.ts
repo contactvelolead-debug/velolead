@@ -31,12 +31,32 @@ export async function GET(
   }
 
   const { ingestKey } = params;
+
+  // An ingestKey is a uuid (Organization.ingestKey is @default(uuid())). Anything
+  // else is refused BEFORE it can reach the script below, where it is interpolated
+  // into a JavaScript string literal. Without this, a request for
+  //   /api/widget/x";alert(1);var y="
+  // breaks out of that literal, and the response — served from our own origin with
+  // Content-Type: application/javascript and cached for an hour — becomes a way to
+  // host attacker-written JavaScript on our domain.
+  //
+  // Checked by shape, not by a database lookup: this endpoint is public and
+  // cacheable, so it must not fan out a query per request, and an unknown-but-
+  // well-formed key already produces a widget that simply posts to a 401.
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!UUID.test(ingestKey)) {
+    return new Response("// invalid key", {
+      status: 400,
+      headers: { "Content-Type": "application/javascript" },
+    });
+  }
+
   const base = env.NEXT_PUBLIC_APP_URL;
 
   // The script is intentionally terse to keep the payload small.
   // Human-readable version is in src/sources/website/websiteFormSource.ts.
   const js = `(function(){
-var K="${ingestKey}",B="${base}",A="velolead",S="style";
+var K=${JSON.stringify(ingestKey)},B=${JSON.stringify(base)},A="velolead",S="style";
 var mounts=document.querySelectorAll("[data-"+A+"-form]");
 if(!mounts.length){console.warn("[Velolead] No <div data-velolead-form> found.");return;}
 var css="[data-vlf] *{box-sizing:border-box}[data-vlf] form{font-family:inherit;max-width:420px;width:100%}[data-vlf] input,[data-vlf] textarea,[data-vlf] select{display:block;width:100%;margin:6px 0 10px;padding:10px 12px;border:1px solid #d1d5db;border-radius:6px;font-size:15px;font-family:inherit;background:#fff;outline:none}[data-vlf] input:focus,[data-vlf] textarea:focus{border-color:#2563eb;box-shadow:0 0 0 2px #dbeafe}[data-vlf] textarea{height:80px;resize:vertical}[data-vlf] button[type=submit]{display:block;width:100%;padding:12px;background:#2563eb;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:16px;font-weight:700;margin-top:4px}[data-vlf] button[type=submit]:hover{background:#1d4ed8}[data-vlf] .vlf-msg{padding:10px 12px;border-radius:6px;margin-top:8px;font-size:14px;display:none}[data-vlf] .vlf-ok{background:#dcfce7;color:#15803d}[data-vlf] .vlf-err{background:#fee2e2;color:#b91c1c}[data-vlf] label{font-size:13px;font-weight:600;color:#374151}";

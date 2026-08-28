@@ -43,6 +43,22 @@ export function resolveWaTransport(creds?: WhatsAppSendCreds | null): ResolvedWa
       templateLanguage: lang || env.WHATSAPP_TEMPLATE_LANGUAGE || "en",
     };
   }
+  // ── The deployment-wide number: DEVELOPMENT ONLY ──────────────────────────
+  //
+  // In production this fallback breaks tenant identity in both directions. An
+  // org whose own credentials are missing — most realistically because its token
+  // failed to decrypt after a key rotation, which getOrgWhatsAppCreds turns into
+  // a null — would have its lead messaged from OUR number instead of the
+  // business the lead actually enquired with. The lead then replies to that
+  // number, and inbound resolution keys off the business number, so the reply
+  // can land in whichever org owns it — a different tenant.
+  //
+  // Nothing in the env schema stops WHATSAPP_PHONE_NUMBER_ID being set in
+  // production, so the guard has to live here. Returning null instead makes the
+  // caller write a FAILED event and leaves the lead visibly stuck, which is the
+  // behaviour this codebase chooses everywhere else: fail closed, stay visible.
+  if (process.env.NODE_ENV === "production") return null;
+
   if (env.WHATSAPP_PHONE_NUMBER_ID && env.WHATSAPP_ACCESS_TOKEN) {
     return {
       phoneNumberId:    env.WHATSAPP_PHONE_NUMBER_ID,

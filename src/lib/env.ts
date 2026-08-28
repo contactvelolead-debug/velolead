@@ -208,6 +208,13 @@ function assertProductionConfig(): void {
   if (!env.RAZORPAY_KEY_SECRET)     warn.push("RAZORPAY_KEY_SECRET is unset — checkout & cancellation will fail");
   if (env.NEXT_PUBLIC_APP_URL.startsWith("http://"))
     warn.push("NEXT_PUBLIC_APP_URL is http:// in production — use https://");
+  // Set in production it does nothing (resolveWaTransport refuses it there), but
+  // someone setting it clearly EXPECTS a fallback. Say plainly that there is none.
+  if (env.WHATSAPP_PHONE_NUMBER_ID || env.WHATSAPP_ACCESS_TOKEN)
+    warn.push(
+      "WHATSAPP_PHONE_NUMBER_ID / WHATSAPP_ACCESS_TOKEN are set — these are a DEV-ONLY shared number and are ignored in production. " +
+      "Every org messages from its own connected number; one with no working credentials fails visibly instead of borrowing yours",
+    );
   if (!env.SENTRY_DSN)
     warn.push("SENTRY_DSN is unset — runtime errors will only go to the console (no Sentry)");
   if (!env.INBOUND_REPLY_SECRET)

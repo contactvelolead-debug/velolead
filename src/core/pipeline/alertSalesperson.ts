@@ -89,7 +89,20 @@ export async function alertSalesperson({ leadId }: AlertPayload): Promise<void> 
     const toEmail = rep?.email || admin?.email || env.SALESPERSON_ALERT_EMAIL;
     const toName  = rep?.name  || admin?.name  || null;
     if (!toEmail) {
+      // A HOT lead the owner will never hear about. Returning with only a log line
+      // left no trace on the lead itself, so the dashboard showed a hot lead that
+      // looked handled. Record it: every step in this pipeline is supposed to be
+      // visible on the lead, and this is the step that decides whether the owner
+      // ever finds out.
       logger.error({ leadId }, "alertSalesperson: no WhatsApp or email configured — cannot alert");
+      await db.event.create({
+        data: {
+          orgId:  lead.orgId,
+          leadId,
+          type:   "FAILED",
+          meta:   { step: "owner_alert", reason: "no_owner_channel_configured" },
+        },
+      });
       return;
     }
     const subject = `Call now: ${lead.name ?? "New lead"}${lead.score === "HOT" ? " 🔥" : ""}`;
