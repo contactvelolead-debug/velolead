@@ -5,6 +5,10 @@ import { getSeatUsage } from "@/core/billing/usage";
 import { db } from "@/db/prisma";
 import { PageHeader, Card, Badge, StatCard, EmptyState } from "@/components/ui";
 import { TeamManagement } from "./TeamManagement";
+import {
+  currentIstMonth, istMonthRange, shiftIstMonth,
+  isValidMonth as isValidIstMonth,
+} from "@/core/analytics/istMonth";
 
 export const dynamic = "force-dynamic";
 
@@ -15,16 +19,18 @@ function fmtSec(sec: number | null): string {
   if (sec < 60) return `${Math.round(sec)}s`;
   return `${Math.floor(sec / 60)}m ${Math.round(sec % 60)}s`;
 }
-function currentMonth(): string { return new Date().toISOString().slice(0, 7); }
-function isValidMonth(m?: string): m is string { return typeof m === "string" && /^\d{4}-\d{2}$/.test(m); }
+function currentMonth(): string {
+  // Delegates: analytics months must match the month billing counts a lead in.
+  return currentIstMonth();
+}
+function isValidMonth(m?: string): m is string {
+  return isValidIstMonth(m);
+}
 function monthRange(month: string): { from: Date; to: Date } {
-  const from = new Date(`${month}-01T00:00:00.000Z`);
-  const to   = new Date(from); to.setUTCMonth(to.getUTCMonth() + 1); to.setUTCMilliseconds(-1);
-  return { from, to };
+  return istMonthRange(month);
 }
 function shiftMonth(month: string, d: number): string {
-  const x = new Date(`${month}-15`); x.setUTCMonth(x.getUTCMonth() + d);
-  return x.toISOString().slice(0, 7);
+  return shiftIstMonth(month, d);
 }
 function monthLabel(month: string): string {
   return new Date(`${month}-15`).toLocaleDateString("en-IN", { month: "long", year: "numeric" });

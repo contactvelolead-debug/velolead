@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/auth/currentUser";
 import { getOrgStats } from "@/core/analytics/orgStats";
+import {
+  currentIstMonth, istMonthRange, shiftIstMonth,
+  isValidMonth as isValidIstMonth,
+} from "@/core/analytics/istMonth";
 
 export const dynamic = "force-dynamic";
 
@@ -19,13 +23,10 @@ export async function GET(req: NextRequest) {
 }
 
 function currentMonth(): string {
-  return new Date().toISOString().slice(0, 7);
+  // Delegates: analytics months must match the month billing counts a lead in.
+  return currentIstMonth();
 }
 
 function monthRange(month: string): { from: Date; to: Date } {
-  const from = new Date(`${month}-01T00:00:00.000Z`);
-  const to = new Date(from);
-  to.setUTCMonth(to.getUTCMonth() + 1);
-  to.setUTCMilliseconds(-1);
-  return { from, to };
+  return istMonthRange(month);
 }

@@ -5,6 +5,10 @@ import { getClientUsage } from "@/core/billing/usage";
 import { NewClientForm } from "./NewClientForm";
 import { PageHeader, Card, StatCard, EmptyState, Badge } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import {
+  currentIstMonth, istMonthRange, shiftIstMonth,
+  isValidMonth as isValidIstMonth,
+} from "@/core/analytics/istMonth";
 
 export const dynamic = "force-dynamic";
 
@@ -15,11 +19,12 @@ function fmtSec(sec: number | null): string {
 }
 function fmtPct(rate: number): string { return `${Math.round(rate * 100)}%`; }
 
-function currentMonth(): string { return new Date().toISOString().slice(0, 7); }
+function currentMonth(): string {
+  // Delegates: analytics months must match the month billing counts a lead in.
+  return currentIstMonth();
+}
 function monthRange(month: string): { from: Date; to: Date } {
-  const from = new Date(`${month}-01T00:00:00.000Z`);
-  const to = new Date(from); to.setUTCMonth(to.getUTCMonth() + 1); to.setUTCMilliseconds(-1);
-  return { from, to };
+  return istMonthRange(month);
 }
 
 export default async function AgencyPage() {
