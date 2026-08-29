@@ -15,6 +15,7 @@
  * EDITABLE — adjust tone per step. Org can override via config.followUp.steps[i].message.
  */
 import { db } from "@/db/prisma";
+import { reportError } from "@/lib/reportError";
 import { resolveChannel } from "@/messaging";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
 import { cleanLeadName } from "@/core/leads/leadName";
@@ -67,7 +68,14 @@ export async function sendFollowUp({ followUpStepId }: { followUpStepId: string 
   });
 
   if (!followUp?.lead) {
-    logger.error({ followUpStepId }, "sendFollowUp: step or lead missing");
+    // The step was just claimed, so this consumes it. Nothing can be written to
+    // the lead — we do not have one — so this has to be loud enough to notice.
+    reportError(new Error("sendFollowUp: step or lead missing after claim"), {
+      job: "send-follow-up",
+      followUpStepId,
+      alert: "follow-up-consumed-without-lead",
+      impact: "This follow-up is marked sent and will never be delivered or retried.",
+    });
     return;
   }
 
@@ -109,19 +117,44 @@ export async function sendFollowUp({ followUpStepId }: { followUpStepId: string 
     channel = resolveChannel(lead, waCreds);
   } catch (err) {
     logger.error({ followUpStepId, leadId: lead.id, err: String(err) }, "sendFollowUp: no channel");
-    return; // permanent failure — don't retry
+    await db.event.create({
+      data: {
+        orgId: lead.orgId, leadId: lead.id, type: "FAILED",
+        meta: { step: "follow_up_send", followUpStep: stepIndex, reason: "no_contactable_channel" },
+      },
+    }).catch(() => undefined);
+    return; // permanent failure — don't retry, but do not hide it either
   }
 
-  const { channelMessageId, actualBody } = await channel.send({
-    to:     lead,
-    body,
-    leadId: lead.id,
-    waCreds,
-    // WhatsApp follow-ups need an approved template (no open 24h session for a
-    // lead who hasn't replied). Prefer the org's own follow-up template, then env,
-    // otherwise the channel falls back to the lead template.
-    templateName: pickTemplate(waCreds, "followUp") || env.WHATSAPP_FOLLOWUP_TEMPLATE_NAME || undefined,
-  });
+  // sentAt is already set — that is the idempotency guard, and it is the right
+  // trade: a follow-up delivered twice is spam, and spam on WhatsApp costs the
+  // number its quality rating. But it means a send that fails HERE leaves a step
+  // that looks sent for ever, with the lead never having heard from us and
+  // nothing anywhere saying so. Record the failure on the lead; do not clear
+  // sentAt, or a retry could deliver a message that in fact went out.
+  let channelMessageId: string | undefined;
+  let actualBody: string | undefined;
+  try {
+    ({ channelMessageId, actualBody } = await channel.send({
+      to:     lead,
+      body,
+      leadId: lead.id,
+      waCreds,
+      // WhatsApp follow-ups need an approved template (no open 24h session for a
+      // lead who hasn't replied). Prefer the org's own follow-up template, then env,
+      // otherwise the channel falls back to the lead template.
+      templateName: pickTemplate(waCreds, "followUp") || env.WHATSAPP_FOLLOWUP_TEMPLATE_NAME || undefined,
+    }));
+  } catch (err) {
+    logger.error({ followUpStepId, leadId: lead.id, step: stepIndex, err: String(err) }, "sendFollowUp: send failed after the step was claimed");
+    await db.event.create({
+      data: {
+        orgId: lead.orgId, leadId: lead.id, type: "FAILED",
+        meta: { step: "follow_up_send", followUpStep: stepIndex, error: String(err) },
+      },
+    }).catch(() => undefined);
+    return; // claimed and lost, but now visibly so
+  }
 
   // ── 6. Record outbound message ────────────────────────────────────────────
   const convo = await db.conversation.upsert({

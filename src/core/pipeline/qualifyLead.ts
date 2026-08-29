@@ -137,8 +137,12 @@ export async function qualifyLead({ leadId }: { leadId: string }): Promise<void>
     if (locked) {
       // A lead who books a time is HOT by definition — no Claude call needed to
       // establish that, and the owner has already been told.
-      await db.lead.update({
-        where: { id: leadId },
+      // Scoped by orgId as well as id — the same guarantee the offerings actions
+      // make. The leadId here comes from our own enqueue, so this is not a live
+      // hole; it makes the safety LOCAL instead of resting on every caller in the
+      // chain staying correct. A mismatch matches zero rows rather than writing.
+      await db.lead.updateMany({
+        where: { id: leadId, orgId: lead.orgId },
         data:  { score: "HOT", qualifiedAt: lead.qualifiedAt ?? new Date() },
       });
       await markFirstResponseIfUnset(leadId, new Date());
@@ -152,8 +156,8 @@ export async function qualifyLead({ leadId }: { leadId: string }): Promise<void>
   const result    = await classifyLead(leadId, messages, lead.org.language, knowledge);
   const score     = CLASS_TO_SCORE[result.class];
 
-  await db.lead.update({
-    where: { id: leadId },
+  await db.lead.updateMany({
+    where: { id: leadId, orgId: lead.orgId },
     data: {
       score,
       qualifiedAt: result.class !== "cold" ? new Date() : undefined,
