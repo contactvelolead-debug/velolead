@@ -13,6 +13,13 @@ import { boss, bossReady } from "@/queue/boss";
 import { JOB_NAMES } from "@/queue/jobs";
 import { logger } from "@/lib/logger";
 
+/**
+ * How long one lead's rapid-fire messages are treated as a single turn. Long
+ * enough to absorb a burst of typing, short enough that a lead who pauses and
+ * then adds one more line is still answered promptly.
+ */
+const SINGLETON_WINDOW_SECONDS = 15;
+
 export async function saveReply({
   leadId,
   orgId,
@@ -112,6 +119,24 @@ export async function saveReply({
       retryLimit:   3,
       retryDelay:   15,
       retryBackoff: true,
+      // ── One qualification per lead per burst ───────────────────────────────
+      // People do not send one tidy message. They send "hi", then "price?",
+      // then "kitna hai" within a few seconds, and each one used to enqueue its
+      // own job: three Claude classifications, and three separate AI replies
+      // landing on the lead's phone one after another. It reads as a broken bot
+      // and it bills us three times for one conversation.
+      //
+      // Deduping is safe because qualifyLead re-reads the WHOLE transcript when
+      // it runs — a single job answers all three messages together, which is
+      // also the better reply. singletonNextSlot keeps a message that arrives
+      // after the window closes: instead of being dropped it is pushed into the
+      // next slot, so a lead who keeps typing is still answered. Nothing is lost.
+      //
+      // The first message of a burst is NOT delayed — it opens the slot and runs
+      // immediately, so the under-60-second promise is untouched.
+      singletonKey:      leadId,
+      singletonSeconds:  SINGLETON_WINDOW_SECONDS,
+      singletonNextSlot: true,
     });
   } catch (err) {
     await db.event.create({
