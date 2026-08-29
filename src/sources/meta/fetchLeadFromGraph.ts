@@ -81,7 +81,13 @@ async function resolveSource(pageId: string): Promise<SourceContext | null> {
   // landing in a different customer's dashboard. It is a single-org convenience
   // only, and is gated on NODE_ENV so it cannot fire in production even if
   // META_PAGE_ACCESS_TOKEN is set. Production fails closed: no source, no lead.
-  if (process.env.NODE_ENV !== "production" && env.META_PAGE_ACCESS_TOKEN) {
+  // Opt IN to development, rather than opting out of production. `!== "production"`
+  // is TRUE when NODE_ENV is unset — which happens with a mis-set start command or
+  // a process manager that does not export it — and this branch routes an unknown
+  // page's leads to whichever META source happens to exist first. For a
+  // tenant-routing decision the default has to be the safe one, not the convenient
+  // one: unset now means production, and production fails closed.
+  if (process.env.NODE_ENV === "development" && env.META_PAGE_ACCESS_TOKEN) {
     const fallback = await db.leadSource.findFirst({
       where:  { type: "META", isActive: true },
       select: { id: true, orgId: true },

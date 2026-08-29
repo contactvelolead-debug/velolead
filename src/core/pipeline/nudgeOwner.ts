@@ -78,7 +78,21 @@ export async function nudgeOwner({ leadId, attempt }: NudgeOwnerPayload): Promis
   const ownerPhone = resolveOwnerWhatsappNumber(lead.org.config, env.OWNER_WHATSAPP_NUMBER);
   const waCreds    = await getOrgWhatsAppCreds(lead.orgId);
   if (!ownerPhone || !hasWhatsApp(waCreds)) {
+    // This ENDS the chain permanently, on a HOT lead. A log line alone left the
+    // lead looking like it was being chased when nothing would ever chase it
+    // again — and a hot lead nobody follows up is the single most expensive
+    // thing this product can get wrong. Record it once, on the lead.
     logger.warn({ leadId }, "nudgeOwner: owner WhatsApp not available — stopping reminders");
+    await db.event.create({
+      data: {
+        orgId: lead.orgId, leadId, type: "FAILED",
+        meta: {
+          step:   "owner_nudge",
+          reason: !ownerPhone ? "no_owner_number" : "no_whatsapp_credentials",
+          attempt,
+        },
+      },
+    }).catch(() => undefined);
     return; // can't nudge without an owner number + WhatsApp
   }
 
@@ -99,8 +113,18 @@ export async function nudgeOwner({ leadId, attempt }: NudgeOwnerPayload): Promis
   }
 
   try {
-    await sendWhatsAppOwnerAlert({ lead, enquiry: extractEnquiry(lead.rawPayload), ownerPhone, waCreds });
+    const nudgeWaMessageId = await sendWhatsAppOwnerAlert({ lead, enquiry: extractEnquiry(lead.rawPayload), ownerPhone, waCreds });
     logger.info({ leadId, attempt, to: ownerPhone }, "nudgeOwner: re-pinged owner about HOT lead");
+    // Record it. Only the FIRST alert wrote an ALERTED event, so the lead's
+    // history showed one ping and then nothing, however many reminders actually
+    // went out — the owner-alert chain was unreadable from the dashboard, and
+    // the id needed to match an owner's reply back to this lead was thrown away.
+    await db.event.create({
+      data: {
+        orgId: lead.orgId, leadId, type: "ALERTED",
+        meta: { via: "whatsapp", nudge: true, attempt, ownerPhone, ownerWaMessageId: nudgeWaMessageId ?? null },
+      },
+    }).catch(() => undefined);
   } catch (err) {
     // A failed re-ping must not kill the chain — try again next interval.
     logger.warn({ leadId, attempt, err: String(err) }, "nudgeOwner: reminder send failed — retrying next interval");

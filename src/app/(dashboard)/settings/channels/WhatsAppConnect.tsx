@@ -10,7 +10,9 @@ import {
   refreshGupshupTemplateStatus,
   confirmSelfManagedTemplates,
 } from "./actions";
-import { DEFAULT_TEMPLATES, CORE_TEMPLATE_KEYS } from "@/messaging/whatsapp/defaultTemplates";
+import {
+  DEFAULT_TEMPLATES, CORE_TEMPLATE_KEYS, BOOKING_TEMPLATE_KEYS,
+} from "@/messaging/whatsapp/defaultTemplates";
 
 export interface WaStatus {
   phoneNumberId:      string;
@@ -503,9 +505,14 @@ function FinishSetup({
   const [urlDone, setUrlDone]     = useState(false);
   const [showTemplates, setShow]  = useState(false);
 
-  const core = DEFAULT_TEMPLATES.filter((t) =>
-    (CORE_TEMPLATE_KEYS as readonly string[]).includes(t.key),
-  );
+  // BOTH sets. The checklist used to show only the three core templates, so an
+  // owner who followed it exactly still had no booking templates — and
+  // bookingTemplatesApproved then kept appointment reminders switched off for
+  // ever, silently, which is the no-show protection that booking exists for.
+  // The booking two are marked optional rather than hidden: an org that never
+  // uses booking should not be made to create them.
+  const core    = DEFAULT_TEMPLATES.filter((t) => (CORE_TEMPLATE_KEYS as readonly string[]).includes(t.key));
+  const booking = DEFAULT_TEMPLATES.filter((t) => (BOOKING_TEMPLATE_KEYS as readonly string[]).includes(t.key));
 
   function confirm() {
     setError(null);
@@ -576,10 +583,26 @@ function FinishSetup({
                 <CopyField value={t.content} />
               </div>
             ))}
+            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 pt-1">
+              Only if you use appointment booking
+            </p>
+            {booking.map((t) => (
+              <div key={t.key} className="bg-white border border-border rounded-lg p-3 space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                  Template name
+                </p>
+                <CopyField value={t.elementName} />
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 pt-1">
+                  Message body
+                </p>
+                <CopyField value={t.content} />
+              </div>
+            ))}
             <p className="text-xs text-gray-500 leading-relaxed">
               Each <code className="font-mono">{"{{1}}"}</code> is a blank the app fills in — the
               lead&rsquo;s name, their phone, the time. Leave them exactly as they are. Approval from
-              Meta usually lands within a few hours.
+              Meta usually lands within a few hours. Skip the last two if you do not book
+              appointments; everything else still works without them.
             </p>
           </div>
         )}

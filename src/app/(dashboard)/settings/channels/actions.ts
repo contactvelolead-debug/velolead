@@ -446,7 +446,11 @@ export async function confirmSelfManagedTemplates(
     account.providerConfig && typeof account.providerConfig === "object" && !Array.isArray(account.providerConfig)
       ? { ...(account.providerConfig as Record<string, unknown>) }
       : {};
-  cfg.templateStatus = TEMPLATE_STATUS_SELF_MANAGED;
+  // Both. The owner is shown the core AND the booking templates in the checklist,
+  // so their confirmation covers both — and leaving bookingTemplateStatus unset
+  // is what kept appointment reminders quiet for self-managed orgs.
+  cfg.templateStatus        = TEMPLATE_STATUS_SELF_MANAGED;
+  cfg.bookingTemplateStatus = TEMPLATE_STATUS_SELF_MANAGED;
 
   await db.whatsAppAccount.update({
     where: { orgId },

@@ -128,7 +128,13 @@ export function bookingTemplatesApproved(creds?: WhatsAppSendCreds | null): bool
   if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return true;
   const status = (cfg as Record<string, unknown>).bookingTemplateStatus;
   if (typeof status !== "string") return true; // never provisioned → don't block
-  return status.toLowerCase() === "approved";
+  const s = status.toLowerCase();
+  // self_managed counts here EXACTLY as it does in templatesPending. It did not,
+  // and the two readers disagreeing meant an owner who confirmed their templates
+  // had working first contact and appointment reminders permanently off — no
+  // error, no banner, just no reminder ever sent. The finish-setup checklist now
+  // hands them the two booking templates as well, so the confirmation covers both.
+  return s === "approved" || s === TEMPLATE_STATUS_SELF_MANAGED;
 }
 
 /**
