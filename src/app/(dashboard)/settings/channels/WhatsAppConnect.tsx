@@ -217,8 +217,8 @@ function GuidedConnect({
 
         <Step
           n={3}
-          title="We set up your message templates"
-          body="Nothing for you to do. Your first-contact, follow-up and alert templates are created and submitted automatically."
+          title="Add your callback URL and three message templates"
+          body="Once your number is connected we show you the exact URL to paste and the three templates to create, each with a copy button. About five minutes, once."
         />
       </div>
 

@@ -28,6 +28,34 @@ export interface FbPage {
   category?:    string;
 }
 
+/**
+ * Describe a failed Graph response WITHOUT carrying its body into a log line.
+ *
+ * These errors were built as `Token exchange failed: ${await res.text()}` and the
+ * catch at the bottom logs `String(err)` — so the raw upstream body reached the
+ * application log. /me/accounts is requested with `fields=...,access_token`, so a
+ * partial or error body there can contain PERMANENT PAGE TOKENS, and this file
+ * already handles the app secret and two user tokens besides. A secret in a log
+ * is a secret in every backup and every log shipper that log reaches.
+ *
+ * The status and a scrubbed excerpt are enough to debug; anything token-shaped is
+ * replaced before it can be stored.
+ */
+async function describeGraphFailure(label: string, res: Response): Promise<Error> {
+  let excerpt = "";
+  try {
+    excerpt = (await res.text()).slice(0, 300);
+  } catch {
+    excerpt = "(body unreadable)";
+  }
+  const scrubbed = excerpt
+    // "access_token":"EAA..."  /  access_token=EAA...
+    .replace(/("?(?:access_token|client_secret|code)"?\s*[:=]\s*"?)[^",&\s}]+/gi, '$1[redacted]')
+    // Any bare Facebook-looking token that slipped through another key name.
+    .replace(/\bEA[A-Za-z0-9_-]{20,}/g, "[redacted]");
+  return new Error(`${label} (HTTP ${res.status}): ${scrubbed}`);
+}
+
 export async function GET(req: NextRequest) {
   const { userId } = await auth();
   if (!userId) {
@@ -67,7 +95,7 @@ export async function GET(req: NextRequest) {
     tokenUrl.searchParams.set("code",          code);
 
     const tokenRes = await fetchWithTimeout(tokenUrl.toString());
-    if (!tokenRes.ok) throw new Error(`Token exchange failed: ${await tokenRes.text()}`);
+    if (!tokenRes.ok) throw await describeGraphFailure("Token exchange failed", tokenRes);
     const { access_token: shortToken } = await tokenRes.json() as { access_token: string };
 
     // ── Step 2: short-lived → long-lived user token (60 days) ────────────
@@ -78,7 +106,7 @@ export async function GET(req: NextRequest) {
     llUrl.searchParams.set("fb_exchange_token",  shortToken);
 
     const llRes = await fetchWithTimeout(llUrl.toString());
-    if (!llRes.ok) throw new Error(`Long-lived token exchange failed: ${await llRes.text()}`);
+    if (!llRes.ok) throw await describeGraphFailure("Long-lived token exchange failed", llRes);
     const { access_token: longToken } = await llRes.json() as { access_token: string };
 
     // ── Step 3: /me/accounts → permanent page tokens ──────────────────────
@@ -87,7 +115,7 @@ export async function GET(req: NextRequest) {
     acctUrl.searchParams.set("fields",       "id,name,access_token,category");
 
     const acctRes = await fetchWithTimeout(acctUrl.toString());
-    if (!acctRes.ok) throw new Error(`/me/accounts failed: ${await acctRes.text()}`);
+    if (!acctRes.ok) throw await describeGraphFailure("/me/accounts failed", acctRes);
     const { data: rawPages } = await acctRes.json() as {
       data: { id: string; name: string; access_token: string; category?: string }[];
     };

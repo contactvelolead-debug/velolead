@@ -56,12 +56,12 @@ async function fetchInvoices(subId: string): Promise<InvoiceRow[]> {
 // silently differ from what the customer is charged. Falls back to the static
 // catalog amount if Razorpay is unconfigured or the fetch fails.
 
-async function fetchPlanAmountPaise(planKey: PlanKey): Promise<number> {
+async function fetchPlanAmountPaise(planKey: PlanKey): Promise<number | null> {
   const plan = PLAN_CATALOG[planKey];
-  // Unreachable today — every caller derives its keys from the catalog itself —
-  // but a tier added without its yearly twin would take the WHOLE billing page
-  // down with a TypeError, and a customer who cannot reach billing cannot pay.
-  if (!plan) return 0;
+  // null, not 0. An earlier guard returned 0 to avoid a TypeError taking the whole
+  // billing page down — but a plan card reading "₹0" is worse than a missing one:
+  // somebody clicks it expecting free. Callers drop the card instead.
+  if (!plan) return null;
   const planId = plan.razorpayPlanId();
   if (!planId || !isRazorpayConfigured()) return plan.amountPaise;
   try {
@@ -151,7 +151,7 @@ export default async function BillingPage({
       return {
         plan,
         selfServe,
-        amountPaise: selfServe ? await fetchPlanAmountPaise(key) : plan.amountPaise,
+        amountPaise: (selfServe ? await fetchPlanAmountPaise(key) : plan.amountPaise) ?? plan.amountPaise,
       };
     }),
   );
@@ -286,8 +286,8 @@ export default async function BillingPage({
           {subscription ? "Change plan — monthly" : "Monthly plans"}
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {individualKeys.map((k, i) => (
-            <PlanCard key={k} planKey={k} amountPaise={monthlyPrices[i]} currentPlanKey={subscription?.planKey ?? null} />
+          {individualKeys.map((k, i) => monthlyPrices[i] === null ? null : (
+            <PlanCard key={k} planKey={k} amountPaise={monthlyPrices[i]!} currentPlanKey={subscription?.planKey ?? null} />
           ))}
         </div>
       </div>
@@ -297,8 +297,8 @@ export default async function BillingPage({
           Yearly plans <span className="text-valid normal-case tracking-normal font-semibold">— save 2 months</span>
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {yearlyKeys.map((k, i) => (
-            <PlanCard key={k} planKey={k} amountPaise={yearlyPrices[i]} currentPlanKey={subscription?.planKey ?? null} />
+          {yearlyKeys.map((k, i) => yearlyPrices[i] === null ? null : (
+            <PlanCard key={k} planKey={k} amountPaise={yearlyPrices[i]!} currentPlanKey={subscription?.planKey ?? null} />
           ))}
         </div>
       </div>
