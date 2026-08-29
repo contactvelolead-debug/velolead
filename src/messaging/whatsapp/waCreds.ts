@@ -101,6 +101,18 @@ export function templatesPending(creds?: WhatsAppSendCreds | null): boolean {
 export const TEMPLATE_STATUS_SELF_MANAGED = "self_managed";
 
 /**
+ * Set when auto-provisioning was ATTEMPTED and failed.
+ *
+ * Distinct from "pending", which means Meta is reviewing templates that really
+ * were submitted. Recording a failed attempt as "pending" told the owner to wait
+ * for an approval that could never arrive: nothing had been submitted, the
+ * refresh button had nothing to find, and their leads were deferred in the
+ * meantime. Deferring is still correct — there are genuinely no templates to send
+ * with — but the message has to say what actually happened.
+ */
+export const TEMPLATE_STATUS_PROVISION_FAILED = "provision_failed";
+
+/**
  * True when this org's BOOKING templates are usable for a template send.
  *
  * Deliberately separate from templatesPending(): a pending booking template must

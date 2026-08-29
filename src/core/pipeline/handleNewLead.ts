@@ -10,6 +10,7 @@ import { getLeadUsage }        from "@/core/billing/usage";
 import { boss, bossReady } from "@/queue/boss";
 import { JOB_NAMES, type HandleNewLeadPayload } from "@/queue/jobs";
 import { logger } from "@/lib/logger";
+import { reportError } from "@/lib/reportError";
 
 // First contact needs an APPROVED WhatsApp template. When a Gupshup org's
 // auto-provisioned templates are still pending, we DON'T crash or burn the lead —
@@ -45,7 +46,14 @@ export async function handleNewLead({
   });
 
   if (!lead) {
-    logger.error({ leadId }, "handleNewLead: lead not found — dropping job");
+    // A queued lead that no longer exists. No Event can be written — the row it
+    // would point at is gone — so this has to escalate, or a lead that vanished
+    // between enqueue and processing leaves nothing behind at all.
+    reportError(new Error("handleNewLead: lead not found"), {
+      job: "handle-new-lead", leadId,
+      alert: "queued-lead-missing",
+      impact: "A lead was queued for first contact and no longer exists. It will never be messaged.",
+    });
     return;
   }
 

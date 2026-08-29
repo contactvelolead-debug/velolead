@@ -49,6 +49,14 @@ export async function getOrgWhatsAppCreds(orgId: string): Promise<OrgWhatsAppCre
       { orgId, err: String(err) },
       "getOrgWhatsAppCreds: failed to decrypt WhatsApp access token — treating as not connected",
     );
+    // Mark the connection broken so the owner is TOLD. Returning null alone made
+    // every send fail with "no contactable channel" while the settings page still
+    // showed a healthy connection — the one place they would look said nothing was
+    // wrong. "needs_reconnect" already drives a critical banner and a Reconnect
+    // button, so this reuses the path built for exactly this situation.
+    await db.whatsAppAccount
+      .update({ where: { orgId }, data: { status: "needs_reconnect" } })
+      .catch(() => undefined); // best-effort: the null return below is what matters
     return null;
   }
 

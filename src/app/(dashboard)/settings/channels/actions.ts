@@ -28,7 +28,7 @@ import {
   sanitizeGupshupAppName,
 } from "@/messaging/whatsapp/providers/gupshupOnboarding";
 import { db } from "@/db/prisma";
-import { TEMPLATE_STATUS_SELF_MANAGED } from "@/messaging/whatsapp/waCreds";
+import { TEMPLATE_STATUS_SELF_MANAGED, TEMPLATE_STATUS_PROVISION_FAILED } from "@/messaging/whatsapp/waCreds";
 import { encryptToken } from "@/lib/tokenCrypto";
 import { logger } from "@/lib/logger";
 
@@ -341,6 +341,11 @@ export async function finishGupshupOnboarding(targetOrgId?: string): Promise<Con
       templateStatus = prov.status;
       bookingTemplateStatus = prov.bookingStatus;
     } catch (err) {
+      // NOT "pending". Pending means Meta is reviewing something we submitted; this
+      // is a submission that never happened, and calling it pending told the owner
+      // to wait for an approval that could never come.
+      templateStatus        = TEMPLATE_STATUS_PROVISION_FAILED;
+      bookingTemplateStatus = TEMPLATE_STATUS_PROVISION_FAILED;
       logger.error({ orgId, appId: pending.appId, err: String(err) }, "finishGupshupOnboarding: template provisioning failed — connected without templates");
     }
 

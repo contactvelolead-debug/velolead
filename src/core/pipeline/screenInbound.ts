@@ -33,6 +33,7 @@ import { getLeadUsage } from "@/core/billing/usage";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import type { ScreenInboundPayload } from "@/queue/jobs";
+import { reportError } from "@/lib/reportError";
 
 export async function screenInbound({
   orgId,
@@ -47,7 +48,14 @@ export async function screenInbound({
     select: { id: true, name: true, config: true },
   });
   if (!org) {
-    logger.error({ orgId }, "screenInbound: org not found — dropping");
+    // This job payload holds the ONLY copy of the inbound message — it has not
+    // been persisted yet. With no org there is nowhere to write it, so escalate
+    // with the sender, which is the only way it can still be followed up by hand.
+    reportError(new Error("screenInbound: org not found"), {
+      job: "screen-inbound", orgId,
+      alert: "inbound-message-unhoused",
+      impact: "An inbound WhatsApp message could not be stored because its organisation no longer exists.",
+    });
     return;
   }
 

@@ -20,7 +20,7 @@ import { env } from "@/lib/env";
 import { resolveBillingState } from "@/core/billing/billingScope";
 import { bookingIntentEnabled, resolveBookingConfig } from "@/core/org/bookingConfig";
 import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
-import { TEMPLATE_STATUS_SELF_MANAGED } from "@/messaging/whatsapp/waCreds";
+import { TEMPLATE_STATUS_SELF_MANAGED, TEMPLATE_STATUS_PROVISION_FAILED } from "@/messaging/whatsapp/waCreds";
 
 export type SetupSeverity = "critical" | "warning";
 
@@ -156,6 +156,16 @@ function resolveSetupNotice(
         title:    "Check your WhatsApp message templates",
         body:     "This number was connected manually, so we could not create your message templates automatically. Without them, leads who arrive from a form or ad can't be sent a first message. Create them in your Gupshup dashboard, or reconnect using 1-click signup.",
         ctaLabel: "Open WhatsApp settings",
+        ctaHref:  "/settings/channels",
+      };
+    }
+
+    if (status === TEMPLATE_STATUS_PROVISION_FAILED) {
+      return {
+        severity: "critical",
+        title:    "We couldn't create your message templates",
+        body:     "Your number is connected, but setting up your templates failed, so leads from a form or ad can't be sent a first message. Try again from WhatsApp settings — it usually works on a second attempt.",
+        ctaLabel: "Try again",
         ctaHref:  "/settings/channels",
       };
     }
