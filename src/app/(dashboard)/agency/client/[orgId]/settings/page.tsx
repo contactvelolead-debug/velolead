@@ -28,6 +28,7 @@ import { resolveNudgeConfig } from "@/core/org/nudgeConfig";
 import { resolveBookingConfig, bookingIntentEnabled } from "@/core/org/bookingConfig";
 import { Card, PageHeader, FormField, Input, Textarea, Toggle, Button, CopyField } from "@/components/ui";
 import { env } from "@/lib/env";
+import { RotateKeyButton } from "@/app/(dashboard)/settings/org/RotateKeyButton";
 
 export const dynamic = "force-dynamic";
 
@@ -370,6 +371,23 @@ export default async function ClientSettingsPage({
         </p>
         <CopyField value={webhookUrl} />
       </Card>
+
+      {/* Rotation has to live HERE. A client org has no users of its own, so
+          nobody can ever sign in as it — the agency is the only party who can
+          rotate this key, and it is the credential on the client's Gupshup
+          webhook URL. Without this the key could never be changed at all, and a
+          leaked one stayed leaked for the life of the account. */}
+      {isAdmin && (
+        <Card className="space-y-2">
+          <p className="font-semibold text-sm text-ink">This client&apos;s ingest key</p>
+          <p className="text-xs text-gray-500">
+            It authenticates the URLs above. Rotate it if it has been shared by mistake —
+            then re-paste the new URLs into their website form and their Gupshup webhook,
+            because the old ones stop working immediately.
+          </p>
+          <RotateKeyButton currentKey={org.ingestKey} targetOrgId={clientOrg.id} />
+        </Card>
+      )}
     </div>
   );
 }

@@ -2,6 +2,8 @@ import { requireOrg } from "@/auth/requireOrg";
 import { env } from "@/lib/env";
 import { PageHeader, Card, Badge } from "@/components/ui";
 import type { BadgeVariant } from "@/components/ui";
+import { db } from "@/db/prisma";
+import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
 
 export const dynamic = "force-dynamic";
 
@@ -45,8 +47,18 @@ const COMMANDS: {
 ];
 
 export default async function WhatsAppCommandsPage() {
-  await requireOrg();
-  const ownerSet = Boolean(env.OWNER_WHATSAPP_NUMBER);
+  const { orgId } = await requireOrg();
+
+  // THIS org's owner number, not the deployment-wide env var. Reading the global
+  // showed every tenant the same answer: an org that had configured its number was
+  // told it had not, and the page then explained why commands would not work when
+  // in fact they would. The env default is dev-only anyway — resolveWaTransport
+  // refuses it in production — so it can never be the truth for a real customer.
+  const org = await db.organization.findUnique({
+    where:  { id: orgId },
+    select: { config: true },
+  });
+  const ownerSet = Boolean(resolveOwnerWhatsappNumber(org?.config ?? null, env.OWNER_WHATSAPP_NUMBER));
 
   return (
     <div className="space-y-5">

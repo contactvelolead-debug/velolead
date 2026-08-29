@@ -4,8 +4,8 @@ import { redirect } from "next/navigation";
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
-import { requireAdmin } from "@/auth/requireAdmin";
-import { requireManagedOrg } from "@/auth/requireManagedOrg";
+import { requireAdmin, AdminRequiredError } from "@/auth/requireAdmin";
+import { requireManagedOrg, ManagedOrgAccessError } from "@/auth/requireManagedOrg";
 import { db } from "@/db/prisma";
 import { normalizeWaNumber } from "@/core/org/ownerNotify";
 
@@ -144,14 +144,38 @@ export async function updateOrgSettings(formData: FormData): Promise<void> {
   redirect(managed ? `/agency/client/${orgId}/settings?saved=1` : "/settings/org?saved=1");
 }
 
-export async function rotateIngestKey(): Promise<{ ingestKey: string }> {
-  // ADMIN-only: rotating instantly invalidates every website/widget/inbound integration.
-  const { orgId } = await requireAdmin();
+/**
+ * Rotate an org's ingest key. ADMIN-only: it instantly invalidates every website,
+ * widget and inbound-webhook integration pointing at the old one.
+ *
+ * `targetOrgId` lets an AGENCY rotate one of ITS clients' keys. That is not a
+ * convenience — it is the only way the key can ever be rotated for a client at
+ * all. A client org created through the agency API has NO users, so nobody can
+ * sign in as it, and this action previously took the caller's own org. The key is
+ * the credential on that client's Gupshup webhook URL, so without this a leaked
+ * client key was permanent.
+ *
+ * requireManagedOrg re-proves the agency to client link server-side, exactly as
+ * every other cross-org write here does; a forged id matches no row.
+ */
+export async function rotateIngestKey(
+  targetOrgId?: string,
+): Promise<{ ingestKey: string } | { error: string }> {
+  let orgId: string;
+  let managed = false;
+  try {
+    ({ orgId, managed } = await requireManagedOrg(targetOrgId));
+  } catch (err) {
+    if (err instanceof AdminRequiredError)      return { error: "Only admins can rotate the ingest key." };
+    if (err instanceof ManagedOrgAccessError)   return { error: "That business isn't yours to manage." };
+    throw err;
+  }
+
   const newKey = randomUUID();
   await db.organization.update({
     where: { id: orgId },
     data:  { ingestKey: newKey },
   });
-  revalidatePath("/settings/org");
+  revalidatePath(managed ? `/agency/client/${orgId}/settings` : "/settings/org");
   return { ingestKey: newKey };
 }

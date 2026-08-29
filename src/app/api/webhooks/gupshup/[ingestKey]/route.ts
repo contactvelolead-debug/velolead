@@ -104,7 +104,21 @@ export async function POST(
   // 3. The app name must resolve to the SAME org as the ingestKey. A mismatch
   //    means someone is using their own URL to post another tenant's traffic —
   //    drop it rather than guess which one is right.
-  const claimed = await resolveOrgByBusinessNumberKey(app);
+  // `app` is optional in Gupshup's payload, and an ABSENT field is not a mismatch.
+  // Treating it as one meant that if Gupshup ever stopped sending it, every
+  // inbound message was acked with a 200 and thrown away — the customer would
+  // simply stop getting replies, with nothing to see. The ingestKey in the URL is
+  // itself a per-org, unguessable credential, so it alone identifies the tenant;
+  // the app-name check is defence in depth ON TOP of it. Keep the check when the
+  // field is there, log loudly when it is not.
+  if (!app) {
+    logger.error(
+      { orgId: org.id },
+      "Gupshup webhook: payload carried no app name — accepting on the ingest key alone; check Gupshup's payload format",
+    );
+  }
+
+  const claimed = app ? await resolveOrgByBusinessNumberKey(app) : org;
   if (!claimed || claimed.id !== org.id) {
     logger.error(
       { orgId: org.id, resolvedOrgId: claimed?.id ?? null, app },
