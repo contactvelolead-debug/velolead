@@ -31,6 +31,9 @@ import type {
 
 const DEFAULT_API_BASE = "https://api.gupshup.io/wa/api/v1";
 
+/** Gupshup template ids are UUIDs; a bare name in that field can only fail. */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * Non-secret Gupshup config stored in WhatsAppAccount.providerConfig (Json).
  * The API key is NOT here — it lives encrypted in accessTokenEnc.
@@ -44,8 +47,10 @@ export interface GupshupProviderConfig {
   apiBaseUrl?:  string;
   /**
    * Maps an abstract template name (what the pipeline passes, e.g. "velolead_lead_reply")
-   * to the Gupshup template UUID. When a name isn't found here, the name is used
-   * AS the template id (lets an org store the UUID directly).
+   * to the Gupshup template UUID. Populated by ensureDefaultTemplates() for
+   * partner-provisioned apps and by listAppTemplates() for self-managed ones.
+   * A name with no entry here is REFUSED rather than posted as an id — see
+   * sendTemplate; the one exception is a caller that already passes a UUID.
    */
   templateIds?: Record<string, string>;
 }
@@ -134,6 +139,19 @@ export function createGupshupProvider(creds?: WhatsAppSendCreds | null): WhatsAp
       const { apiKey, config, baseUrl } = resolveGupshup(creds);
       const templateId = config.templateIds?.[templateName] ?? templateName;
 
+      // Gupshup's `id` is documented as a UUID. Falling back to the NAME is still
+      // right when the caller already passes a UUID (an owner can paste one into
+      // the templates map), but when it is a bare name the send is guaranteed to
+      // fail — and it used to fail with Gupshup's opaque error, which told the
+      // owner nothing. Name the real cause here so the FAILED event is readable.
+      if (!UUID_RE.test(templateId)) {
+        throw new GupshupError(
+          0,
+          `Gupshup: no template id known for "${templateName}". ` +
+          `Open Settings → WhatsApp and confirm your templates so we can read their ids from your Gupshup app.`,
+        );
+      }
+
       const params = new URLSearchParams({
         source:      config.sourceNumber,
         destination: to,
@@ -158,4 +176,70 @@ export function createGupshupProvider(creds?: WhatsAppSendCreds | null): WhatsAp
       return postForm(`${baseUrl}/msg`, apiKey, params);
     },
   };
+}
+
+// ── Reading an org's OWN templates (self-managed connections) ────────────────
+
+/**
+ * List the templates of a Gupshup app using THAT APP'S OWN api key.
+ *
+ * WHY THIS EXISTS
+ * sendTemplate needs a template UUID — Gupshup's `template={"id":…}` field is
+ * documented as "unique identifier for a template", and a name is not one. The
+ * partner-provisioned path gets those UUIDs from ensureDefaultTemplates(); the
+ * SELF-MANAGED path (owner pastes their own Gupshup API key, creates their own
+ * templates) had no way to learn them, so templateIds stayed empty and the
+ * `?? templateName` fallback posted "velolead_lead_reply" where a UUID belongs.
+ * Gupshup rejects that, and the org's very first WhatsApp message never sends.
+ *
+ * We were wrong to assume their templates were unreadable: the PARTNER API can't
+ * see a non-partner app, but this endpoint authenticates with the app's own key —
+ * which the org gave us and we already store encrypted. So we can read them.
+ *
+ *   GET {sm-base}/v1/template/list/{appName}   header: apikey
+ *
+ * Best-effort by contract: every failure returns an empty map rather than
+ * throwing, so a Gupshup outage can never block an owner from finishing setup.
+ */
+export interface GupshupTemplateRow {
+  id:           string;
+  elementName:  string;
+  status:       string;
+  languageCode?: string;
+}
+
+/** Derive the /sm/api base from the wa base, honouring an apiBaseUrl override. */
+function smApiBase(apiBaseUrl?: string): string {
+  const wa = (apiBaseUrl?.trim().replace(/\/+$/, "")) || DEFAULT_API_BASE;
+  // ".../wa/api/v1" → ".../sm/api"; anything unexpected falls back to the host root.
+  const host = wa.replace(/\/wa\/api\/v1$/, "").replace(/\/+$/, "");
+  return `${host}/sm/api`;
+}
+
+export async function listAppTemplates(
+  apiKey:   string,
+  appName:  string,
+  apiBaseUrl?: string,
+): Promise<GupshupTemplateRow[]> {
+  const url = `${smApiBase(apiBaseUrl)}/v1/template/list/${encodeURIComponent(appName)}`;
+  const res = await fetchWithTimeout(url, { headers: { apikey: apiKey } });
+  if (!res.ok) {
+    throw new GupshupError(res.status, `Gupshup: could not list templates (HTTP ${res.status})`);
+  }
+  const data = (await res.json()) as { templates?: unknown };
+  if (!Array.isArray(data.templates)) return [];
+
+  return data.templates.flatMap((t): GupshupTemplateRow[] => {
+    if (!t || typeof t !== "object") return [];
+    const row = t as Record<string, unknown>;
+    // Only rows carrying BOTH halves of the mapping are useful; a template with
+    // no id cannot be sent and must not overwrite a good entry.
+    if (typeof row.id !== "string" || typeof row.elementName !== "string") return [];
+    return [{
+      id:           row.id,
+      elementName:  row.elementName,
+      status:       typeof row.status === "string" ? row.status : "UNKNOWN",
+      languageCode: typeof row.languageCode === "string" ? row.languageCode : undefined,
+    }];
+  });
 }

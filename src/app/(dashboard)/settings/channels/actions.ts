@@ -29,7 +29,8 @@ import {
 } from "@/messaging/whatsapp/providers/gupshupOnboarding";
 import { db } from "@/db/prisma";
 import { TEMPLATE_STATUS_SELF_MANAGED, TEMPLATE_STATUS_PROVISION_FAILED } from "@/messaging/whatsapp/waCreds";
-import { encryptToken } from "@/lib/tokenCrypto";
+import { encryptToken, decryptToken } from "@/lib/tokenCrypto";
+import { listAppTemplates } from "@/messaging/whatsapp/providers/gupshup";
 import { logger } from "@/lib/logger";
 
 type ChannelKey = "whatsapp" | "email";
@@ -415,12 +416,15 @@ export async function finishGupshupOnboarding(targetOrgId?: string): Promise<Con
  * The owner has created the three message templates inside their OWN Gupshup
  * account and is telling us so.
  *
- * We deliberately do not try to verify this. Template creation and listing both
- * sit behind Gupshup's partner API, and a self-serve customer's app key returns
- * 401 there — so the only honest options are to trust the owner or to defer
- * their leads forever on a status we can never read. We trust, and the pipeline
- * surfaces the truth anyway: if a template really is missing, the send fails and
- * lands as a FAILED event on the lead.
+ * We take them at their word for the STATUS — template creation sits behind
+ * Gupshup's partner API, which a self-serve app key cannot reach, and deferring
+ * their leads on an approval we can never observe would be worse than trusting.
+ *
+ * We do NOT take them at their word for the template IDs. Gupshup sends by UUID,
+ * and its app-scoped listing endpoint accepts the app's OWN key — which is
+ * exactly the key the owner gave us. So this reads their real ids here; without
+ * them every template send is dead on arrival. Best-effort: unreadable ids still
+ * leave the owner set up, and the send then fails with a message naming why.
  */
 export async function confirmSelfManagedTemplates(
   targetOrgId?: string,
@@ -435,7 +439,7 @@ export async function confirmSelfManagedTemplates(
 
   const account = await db.whatsAppAccount.findUnique({
     where:  { orgId },
-    select: { provider: true, providerConfig: true },
+    select: { provider: true, providerConfig: true, accessTokenEnc: true },
   });
   if (!account) return { error: "Connect your WhatsApp number first." };
   if (account.provider !== "gupshup") {
@@ -446,6 +450,49 @@ export async function confirmSelfManagedTemplates(
     account.providerConfig && typeof account.providerConfig === "object" && !Array.isArray(account.providerConfig)
       ? { ...(account.providerConfig as Record<string, unknown>) }
       : {};
+
+  // ── Learn the template UUIDs ───────────────────────────────────────────────
+  // Gupshup identifies a template to send by UUID, not by name. Without this the
+  // org's templateIds map stayed empty, sendTemplate fell back to posting the
+  // NAME where a UUID belongs, Gupshup rejected it, and the very first WhatsApp
+  // message of a self-managed org never sent — the one failure that makes the
+  // whole product look dead on day one.
+  //
+  // Their own API key can read their own templates (the PARTNER API cannot —
+  // that is what the earlier "we can never read their status" note got wrong).
+  // Strictly best-effort: any failure leaves the owner confirmed and set up, and
+  // the reason is logged. It never blocks finishing setup.
+  const appName = typeof cfg.appName === "string" ? cfg.appName : "";
+  if (appName) {
+    try {
+      const rows = await listAppTemplates(
+        decryptToken(account.accessTokenEnc),
+        appName,
+        typeof cfg.apiBaseUrl === "string" ? cfg.apiBaseUrl : undefined,
+      );
+      const existing =
+        cfg.templateIds && typeof cfg.templateIds === "object" && !Array.isArray(cfg.templateIds)
+          ? { ...(cfg.templateIds as Record<string, string>) }
+          : {};
+      // APPROVED wins: an org often has an old rejected draft under the same
+      // name, and sending its id fails exactly like sending no id at all.
+      for (const r of rows) {
+        const better = r.status.toUpperCase() === "APPROVED";
+        if (better || !(r.elementName in existing)) existing[r.elementName] = r.id;
+      }
+      if (Object.keys(existing).length) cfg.templateIds = existing;
+      logger.info(
+        { orgId, found: rows.length, mapped: Object.keys(existing).length },
+        "confirmSelfManagedTemplates: read template ids from the org's own Gupshup app",
+      );
+    } catch (err) {
+      logger.warn(
+        { orgId, err: String(err) },
+        "confirmSelfManagedTemplates: could not read template ids — sends will report the real error",
+      );
+    }
+  }
+
   // Both. The owner is shown the core AND the booking templates in the checklist,
   // so their confirmation covers both — and leaving bookingTemplateStatus unset
   // is what kept appointment reminders quiet for self-managed orgs.

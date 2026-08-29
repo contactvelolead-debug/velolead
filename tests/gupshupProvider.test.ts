@@ -38,7 +38,7 @@ const gupshupCreds: WhatsAppSendCreds = {
   providerConfig: {
     appName:      "VeloleadApp",
     sourceNumber: "917834811114",
-    templateIds:  { velolead_lead_reply: "uuid-lead-reply" },
+    templateIds:  { velolead_lead_reply: "c6aecef6-bcb0-4fb1-8100-28c094e3bc6b" },
   },
 };
 
@@ -77,18 +77,35 @@ test("gupshup.sendTemplate: maps templateName→UUID and hits /template/msg", as
   assert.equal(body.get("source"), "917834811114");
   assert.equal(body.get("destination"), "919876543210");
   assert.equal(body.get("src.name"), "VeloleadApp");
-  assert.deepEqual(JSON.parse(body.get("template")!), { id: "uuid-lead-reply", params: ["Ravi"] });
+  assert.deepEqual(JSON.parse(body.get("template")!), { id: "c6aecef6-bcb0-4fb1-8100-28c094e3bc6b", params: ["Ravi"] });
 });
 
-test("gupshup.sendTemplate: unknown template name is used AS the id", async () => {
+test("gupshup.sendTemplate: a NAME with no known id is refused, not posted as an id", async () => {
+  // This used to send the bare name where Gupshup documents a UUID. Gupshup
+  // rejected it, and for a self-managed org — whose templateIds map was always
+  // empty — that meant the very first WhatsApp message never sent, with an
+  // opaque provider error as the only clue.
+  mockFetch({ ok: true, status: 200, body: { status: "submitted", messageId: "m" } });
+
+  await assert.rejects(
+    () => getProvider(gupshupCreds).sendTemplate({
+      to: "919876543210", templateName: "velolead_follow_up", language: "en", bodyParams: [],
+    }),
+    (err: unknown) =>
+      err instanceof GupshupError && /no template id known for "velolead_follow_up"/.test((err as Error).message),
+  );
+  assert.equal(captured, null); // never spent a provider call on a doomed send
+});
+
+test("gupshup.sendTemplate: a caller that already passes a UUID still goes straight through", async () => {
   mockFetch({ ok: true, status: 200, body: { status: "submitted", messageId: "m" } });
 
   await getProvider(gupshupCreds).sendTemplate({
-    to: "919876543210", templateName: "raw-uuid-xyz", language: "en", bodyParams: [],
+    to: "919876543210", templateName: "6288db5e-824e-4fdf-990c-b157280f6db1", language: "en", bodyParams: [],
   });
 
   const body = new URLSearchParams(captured!.init.body);
-  assert.deepEqual(JSON.parse(body.get("template")!), { id: "raw-uuid-xyz", params: [] });
+  assert.deepEqual(JSON.parse(body.get("template")!), { id: "6288db5e-824e-4fdf-990c-b157280f6db1", params: [] });
 });
 
 test("gupshup: a Gupshup API error throws GupshupError with the detail", async () => {
