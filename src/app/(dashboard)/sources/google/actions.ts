@@ -1,9 +1,10 @@
 "use server";
 import { randomBytes } from "crypto";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { requireOrg } from "@/auth/requireOrg";
 import { db } from "@/db/prisma";
+import { logger } from "@/lib/logger";
 
 /**
  * Activate the Google Ads connector for the caller's org.
@@ -34,15 +35,27 @@ export async function enableGoogleAds(): Promise<void> {
       },
     });
   } else {
-    await db.leadSource.create({
-      data: {
-        orgId,
-        name:     "Google Ads",
-        type:     "GOOGLE_ADS",
-        config:   { googleKey: newKey() },
-        isActive: true,
-      },
-    });
+    try {
+      await db.leadSource.create({
+        data: {
+          orgId,
+          name:     "Google Ads",
+          type:     "GOOGLE_ADS",
+          config:   { googleKey: newKey() },
+          isActive: true,
+        },
+      });
+    } catch (err) {
+    // P2002 = the partial unique index in 20260829_leadsource_singleton fired,
+    // because a concurrent request created this row a moment ago — an impatient
+    // double-click is enough. That is not an error to show anybody: re-run the
+    // same call and it takes the update path against the row that won.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        logger.info({ orgId }, "enableGoogleAds: lost the create race — re-running against the existing row");
+        return enableGoogleAds();
+      }
+      throw err;
+    }
   }
 
   revalidatePath("/sources/google");

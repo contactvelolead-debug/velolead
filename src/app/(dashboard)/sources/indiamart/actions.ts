@@ -2,6 +2,8 @@
 import { revalidatePath } from "next/cache";
 import { requireOrg } from "@/auth/requireOrg";
 import { db } from "@/db/prisma";
+import { Prisma } from "@prisma/client";
+import { logger } from "@/lib/logger";
 
 /**
  * Save (or update) the IndiaMART API key in the INDIAMART LeadSource config.
@@ -24,15 +26,27 @@ export async function saveIndiaMartKey(formData: FormData): Promise<void> {
       data:  { config: { ...prev, apiKey }, isActive: true },
     });
   } else {
-    await db.leadSource.create({
-      data: {
-        orgId,
-        name:     "IndiaMART Lead Manager",
-        type:     "INDIAMART",
-        config:   { apiKey },
-        isActive: true,
-      },
-    });
+    try {
+      await db.leadSource.create({
+        data: {
+          orgId,
+          name:     "IndiaMART Lead Manager",
+          type:     "INDIAMART",
+          config:   { apiKey },
+          isActive: true,
+        },
+      });
+    } catch (err) {
+    // P2002 = the partial unique index in 20260829_leadsource_singleton fired,
+    // because a concurrent request created this row a moment ago — an impatient
+    // double-click is enough. That is not an error to show anybody: re-run the
+    // same call and it takes the update path against the row that won.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        logger.info({ orgId }, "saveIndiaMartKey: lost the create race — re-running against the existing row");
+        return saveIndiaMartKey(formData);
+      }
+      throw err;
+    }
   }
 
   revalidatePath("/sources/indiamart");
