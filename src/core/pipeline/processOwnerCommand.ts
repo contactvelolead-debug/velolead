@@ -212,7 +212,14 @@ export async function processOwnerCommand({
 
   switch (parsed.kind) {
     case "STATUS": {
-      await db.lead.update({ where: { id: leadId }, data: { status: parsed.status } });
+      // Scoped by orgId as well as id, matching qualifyLead. leadId comes from
+      // resolveOwnerReplyTarget, which is already org-scoped, so this is not a
+      // live hole — it keeps the tenant guarantee LOCAL to the write instead of
+      // resting on every caller staying correct. A mismatch updates zero rows.
+      await db.lead.updateMany({
+        where: { id: leadId, orgId: lead.orgId },
+        data:  { status: parsed.status },
+      });
       await db.event.create({
         data: {
           orgId:  lead.orgId,
