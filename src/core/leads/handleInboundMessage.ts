@@ -148,7 +148,15 @@ export async function handleInboundMessage(msg: CanonicalInboundMessage): Promis
           referral,
         }),
       );
-      lead = await findLeadByPhone(fromPhone, tenantOrg.id);
+      // Read back by ID, not by phone. ingestLead just returned this id, so the
+      // row certainly exists; the phone lookup could miss it on a formatting
+      // difference or a replica that had not caught up, and the message was then
+      // dropped outright — a lead who messaged us first, lost at the last step.
+      const created = await db.lead.findUnique({
+        where:  { id: ingested.leadId },
+        select: { id: true, orgId: true, name: true, phone: true },
+      });
+      lead = created ?? (await findLeadByPhone(fromPhone, tenantOrg.id));
       if (!lead) {
         logger.error(
           { orgId: tenantOrg.id, leadId: ingested.leadId },

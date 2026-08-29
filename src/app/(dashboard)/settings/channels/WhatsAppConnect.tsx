@@ -113,6 +113,24 @@ export function WhatsAppConnect({
         />
       )}
 
+      {/* The callback URL stays visible for ever, not just until the templates
+          are confirmed. The checklist above disappears the moment the owner
+          presses "I have created all three templates" — and it took the URL with
+          it. Someone who confirmed the templates but never pasted the URL then
+          had NO screen anywhere telling them: replies simply never arrived, with
+          nothing to see. It is also the first thing to re-check when replies stop,
+          and the one field a customer will be asked for by support. */}
+      {view === "status" && connected?.provider === "gupshup" && connected.templateStatus && inboundCallbackUrl && (
+        <div className="border border-border rounded-xl p-4 space-y-2">
+          <p className="text-sm font-semibold text-ink">Your callback URL</p>
+          <p className="text-xs text-gray-500 leading-relaxed">
+            This must be set in Gupshup &rarr; your app &rarr; Webhooks. It is how a customer&rsquo;s
+            reply reaches you; if replies ever stop arriving, check this first.
+          </p>
+          <CopyField value={inboundCallbackUrl} />
+        </div>
+      )}
+
       {/* ── FORM view ────────────────────────────────────────────────────── */}
       {view === "form" && (
         <ConnectForm

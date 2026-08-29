@@ -65,7 +65,7 @@ export async function getOrgSetupStatus(orgId: string): Promise<OrgSetupStatus> 
     }),
     db.whatsAppAccount.findUnique({
       where:  { orgId },
-      select: { provider: true, providerConfig: true, status: true },
+      select: { provider: true, providerConfig: true, status: true, connectedAt: true },
     }),
     // Trial belongs to the PAYING org — an agency's client inherits its countdown
     // instead of showing none. A solo customer resolves to itself.
@@ -84,14 +84,31 @@ export async function getOrgSetupStatus(orgId: string): Promise<OrgSetupStatus> 
     }
   }
 
+  // ── Has a reply EVER reached us? ──────────────────────────────────────────
+  // The one symptom of a missing Gupshup callback URL is silence: leads are
+  // messaged, they answer, and nothing arrives. No error is raised anywhere,
+  // because from our side nothing happened. The finish-setup checklist that asks
+  // for the URL disappears once templates are confirmed, so an org that skipped
+  // it has no signal at all. Counting inbound messages is the only evidence we
+  // have — one is enough to prove the webhook works.
+  let everReceivedReply = true;
+  if (wa?.provider === "gupshup" && wa.connectedAt) {
+    const inbound = await db.message.findFirst({
+      where:  { orgId, direction: "INBOUND" },
+      select: { id: true },
+    });
+    everReceivedReply = Boolean(inbound);
+  }
+
   // ── Setup notices, most blocking first ────────────────────────────────────
-  const notice = resolveSetupNotice(org?.config, wa);
+  const notice = resolveSetupNotice(org?.config, wa, everReceivedReply);
   return { notice, trial };
 }
 
 function resolveSetupNotice(
   orgConfig: unknown,
-  wa: { provider: string; providerConfig: unknown; status: string } | null,
+  wa: { provider: string; providerConfig: unknown; status: string; connectedAt?: Date | null } | null,
+  everReceivedReply = true,
 ): SetupNotice | null {
   // 1. No WhatsApp at all → nothing in the pipeline can send. Most blocking.
   //    The global env fallback only exists for dev; in production it is blank by
@@ -154,6 +171,24 @@ function resolveSetupNotice(
           ? "Meta rejected your message templates, so new leads can't receive a first message. Resubmit them to start responding again."
           : "Meta is still reviewing your message templates. New leads are saved and will be messaged automatically as soon as approval lands — usually within a few hours.",
         ctaLabel: rejected ? "Fix templates" : "Check approval status",
+        ctaHref:  "/settings/channels",
+      };
+    }
+  }
+
+  // 2b. Connected, past the settling-in period, and not one reply has ever
+  //     arrived. Overwhelmingly this is a callback URL that was never pasted —
+  //     the one setup step whose failure produces no error anywhere, on either
+  //     side. Held for 24 hours so a brand-new org is not told it is broken
+  //     before anyone has had a chance to answer.
+  if (wa?.provider === "gupshup" && !everReceivedReply && wa.connectedAt) {
+    const connectedFor = Date.now() - new Date(wa.connectedAt).getTime();
+    if (connectedFor > 24 * 60 * 60 * 1000) {
+      return {
+        severity: "critical",
+        title:    "No replies have ever reached you",
+        body:     "Your number has been connected for over a day and not one customer reply has arrived. That almost always means the callback URL is missing from your Gupshup webhook settings — copy it from Channels and paste it there.",
+        ctaLabel: "Get your callback URL",
         ctaHref:  "/settings/channels",
       };
     }
