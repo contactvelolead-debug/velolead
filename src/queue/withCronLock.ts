@@ -68,6 +68,25 @@ export const CRON_LOCK = {
 export const BOOKING_LOCK_NAMESPACE = 48_1001;
 
 /**
+ * Namespace for per-org QUOTA locks — client slots and team seats.
+ *
+ * Both are enforced by counting rows and then inserting, which two requests can
+ * interleave: an impatient double-click on "Add client" hands an agency a slot it
+ * did not buy, and slots are the agency pricing unit, so that is revenue given
+ * away. A count cannot be expressed as a unique index, so the check and the
+ * insert are serialised per org instead — the same pg_try_advisory_xact_lock
+ * pattern the booking confirm already uses.
+ */
+export const QUOTA_LOCK_NAMESPACE = 48_1002;
+
+/** Stable 32-bit key for one org's quota lock. */
+export function orgQuotaLockKey(orgId: string): number {
+  let h = 5381;
+  for (let i = 0; i < orgId.length; i++) h = ((h << 5) + h + orgId.charCodeAt(i)) | 0; // djb2, int32
+  return h;
+}
+
+/**
  * Stable 32-bit key for one (orgId, slot) pair. Only needs to be deterministic
  * and well-spread — a collision costs one serialised confirm, never a wrong one,
  * because the capacity re-count inside the lock is what actually decides.

@@ -12,6 +12,7 @@ import { db } from "@/db/prisma";
 import { getSeatUsage } from "@/core/billing/usage";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
+import { QUOTA_LOCK_NAMESPACE, orgQuotaLockKey } from "@/queue/withCronLock";
 
 const emailSchema = z.string().email();
 
@@ -51,20 +52,31 @@ export async function createInvite(email: string): Promise<{ ok?: boolean; error
   });
   if (existingUser) return { error: "That person is already on your team." };
 
-  // Seat limit (members + pending invites) — enforced here.
-  const seats = await getSeatUsage(orgId);
-  if (seats.full) {
-    return { error: `Seat limit reached (${seats.cap}). Upgrade your plan to add more members.` };
-  }
+  // Seat limit (members + pending invites). Counted then inserted, which two
+  // requests can interleave — a double-click on "Send invite" put an org one seat
+  // over its plan. Serialised per org, so the count that decides is the one
+  // nothing else can change under it. Same advisory-lock pattern as booking.
+  const refusal = await db.$transaction(async (tx) => {
+    await tx.$queryRaw`
+      SELECT pg_advisory_xact_lock(${QUOTA_LOCK_NAMESPACE}::int, ${orgQuotaLockKey(orgId)}::int)
+    `;
 
-  try {
-    await db.invitation.create({
-      data: { orgId, email: cleanEmail, role: "SALESPERSON", status: "PENDING" },
-    });
-  } catch (err) {
-    // @@unique([orgId, email]) — a pending/old invite already exists
-    return { error: "An invite for that email already exists." };
-  }
+    const seats = await getSeatUsage(orgId);
+    if (seats.full) {
+      return `Seat limit reached (${seats.cap}). Upgrade your plan to add more members.`;
+    }
+
+    try {
+      await tx.invitation.create({
+        data: { orgId, email: cleanEmail, role: "SALESPERSON", status: "PENDING" },
+      });
+    } catch {
+      // @@unique([orgId, email]) — a pending/old invite already exists
+      return "An invite for that email already exists.";
+    }
+    return null;
+  });
+  if (refusal) return { error: refusal };
 
   await sendInviteEmail(cleanEmail, session.org.name);
   revalidatePath("/salespeople");

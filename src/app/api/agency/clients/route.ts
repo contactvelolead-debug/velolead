@@ -11,6 +11,7 @@ import { z } from "zod";
 import { getCurrentUser } from "@/auth/currentUser";
 import { getClientUsage } from "@/core/billing/usage";
 import { db } from "@/db/prisma";
+import { QUOTA_LOCK_NAMESPACE, orgQuotaLockKey } from "@/queue/withCronLock";
 
 export const dynamic = "force-dynamic";
 
@@ -58,21 +59,23 @@ export async function POST(req: NextRequest) {
   // Client slots are the agency pricing unit — enforce the plan's allowance
   // server-side, not just in the UI. Without this an agency on a 10-client plan
   // could POST its way to unlimited clients, all sharing one pooled lead cap.
+  // Counted, then inserted — two requests can interleave and both pass. Serialise
+  // per agency so the count that decides is the one nothing else can change under
+  // it. A slot is ₹2,800/month at the entry tier, so one given away is not cosmetic.
+  const created = await db.$transaction(async (tx) => {
+  await tx.$queryRaw`
+    SELECT pg_advisory_xact_lock(${QUOTA_LOCK_NAMESPACE}::int, ${orgQuotaLockKey(agency.org.id)}::int)
+  `;
+
   const clients = await getClientUsage(agency.org.id);
   if (!clients.enabled) {
-    return NextResponse.json(
-      { error: "Your plan doesn't include agency mode. Upgrade to the Agency plan to manage client businesses." },
-      { status: 403 },
-    );
+    return { __refusal: "Your plan doesn't include agency mode. Upgrade to the Agency plan to manage client businesses.", status: 403 } as never;
   }
   if (clients.full) {
-    return NextResponse.json(
-      { error: `You've used all ${clients.cap} client slots on your plan. Contact sales to add more.` },
-      { status: 403 },
-    );
+    return { __refusal: `You've used all ${clients.cap} client slots on your plan. Contact sales to add more.`, status: 403 } as never;
   }
 
-  const client = await db.organization.create({
+  const client = await tx.organization.create({
     data: {
       name:     body.data.name,
       language: body.data.language,
@@ -82,5 +85,13 @@ export async function POST(req: NextRequest) {
     select: { id: true, name: true, language: true, ingestKey: true },
   });
 
-  return NextResponse.json(client, { status: 201 });
+  return client;
+  });
+
+  if ("__refusal" in (created as Record<string, unknown>)) {
+    const r = created as unknown as { __refusal: string; status: number };
+    return NextResponse.json({ error: r.__refusal }, { status: r.status });
+  }
+
+  return NextResponse.json(created, { status: 201 });
 }
