@@ -130,8 +130,9 @@ services:
 # ║  5. Stop the worker on your laptop — Render runs it now.                  ║
 # ║  6. Check /api/health/worker returns 200 before trusting it.              ║
 # ║                                                                          ║
-# ║  Cost: ~$7/mo web + ~$7/mo worker ≈ ₹1,200/mo. One agency at ₹9,999       ║
-# ║  covers it eight times over.                                             ║
+# ║  Cost: ~$7/mo web + ~$7/mo worker ≈ ₹1,250/mo, on the free Hobby          ║
+# ║  workspace (paid instances do not require a paid workspace). The smallest ║
+# ║  agency plan is ₹13,999/mo, so one customer covers the hosting ~11x.      ║
 # ║                                                                          ║
 # ║  The worker below re-uses every secret from the web service via           ║
 # ║  `fromService`, so nothing is typed twice and the two cannot drift.       ║

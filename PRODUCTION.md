@@ -40,9 +40,15 @@ These cannot be done in code and the app is **not safe to launch** without them.
    ```
    The server will refuse to boot without real values for these.
 2. **Razorpay live mode**: switch from `rzp_test_*` to live keys, create the 6 live
-   Plan IDs (Starter/Growth/Team × monthly/yearly), register the **live** webhook →
+   Plan IDs for the tiers you want SELF-SERVE, register the **live** webhook →
    set `RAZORPAY_WEBHOOK_SECRET`, and
    subscribe these events: `subscription.activated/charged/halted/cancelled/completed`.
+   The ladder lives in [src/billing/planTiers.ts](src/billing/planTiers.ts) — Starter,
+   Growth, Scale, then Agency 5/10/15/25/40. Each env var is
+   `RAZORPAY_PLAN_<SLUG>_<MONTHLY|YEARLY>`. A tier with no plan id is NOT broken:
+   it renders as "contact sales" instead of opening a checkout that 503s, so a
+   launch can start with just `starter_monthly` + `agency5_monthly` +
+   `agency10_monthly` and add the rest later.
 3. **Clerk production instance**: production publishable + secret keys, configure the
    sign-in/up URLs and allowed origins for your domain.
 4. **Database**: the shared Supabase DB is already BASELINED — do **NOT** run
