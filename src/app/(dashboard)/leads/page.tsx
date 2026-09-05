@@ -141,6 +141,18 @@ export default async function LeadsPage({
         </h1>
         <div className="flex items-center gap-2">
           <span className="text-sm text-gray-400">{leads.length}</span>
+          {/* A plain link, not a fetch: the browser handles the download and the
+              Content-Disposition header names the file. Hidden with no leads,
+              where it would only offer an empty spreadsheet. */}
+          {leads.length > 0 && (
+            <a
+              href="/api/leads/export"
+              className="px-3 py-1.5 bg-white border border-border hover:bg-canvas text-sm font-semibold text-ink rounded-lg transition-colors"
+              title="Download every lead as a CSV you can open in Excel"
+            >
+              Export
+            </a>
+          )}
           <Link
             href="/leads/new"
             className="px-3 py-1.5 bg-brand hover:bg-brand-dark text-white text-sm font-bold rounded-lg transition-colors"
