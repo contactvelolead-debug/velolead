@@ -60,9 +60,29 @@ export async function rateLimit(
   }
 }
 
-/** Best-effort client IP from common proxy headers. */
+/**
+ * The client IP, as far as it can be trusted.
+ *
+ * X-Forwarded-For reads "client, proxy1, proxy2": each hop APPENDS the address
+ * it saw. Everything to the left of the entry our own proxy added is therefore
+ * whatever the caller chose to send. Taking the FIRST entry — which this did —
+ * meant every IP rate limit could be turned off by sending the header yourself
+ * and changing it each request, on endpoints that gate billed AI and WhatsApp
+ * spend.
+ *
+ * The LAST entry is the one our proxy wrote, so that is the address to key on.
+ * This assumes exactly one trusted proxy in front of the app, which is how it
+ * is deployed (Render terminates TLS and forwards). Behind two, the second-last
+ * would be the right pick — worth revisiting if that ever changes, and worth
+ * noting that being wrong here degrades to over-limiting, never to no limit.
+ */
 export function clientIp(req: Request): string {
   const xff = req.headers.get("x-forwarded-for");
-  if (xff) return xff.split(",")[0].trim();
+  if (xff) {
+    const hops = xff.split(",").map((h) => h.trim()).filter(Boolean);
+    if (hops.length) return hops[hops.length - 1];
+  }
+  // Set by the proxy itself and not forwarded from the client, so it needs no
+  // such treatment.
   return req.headers.get("x-real-ip") ?? "unknown";
 }

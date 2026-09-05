@@ -93,7 +93,18 @@ async function main() {
     const { leadId } = job.data;
     logger.info({ jobId: job.id, leadId }, "→ handle-new-lead");
     try {
-      await handleNewLead({ leadId });
+      // job.data, NOT { leadId }. The payload also carries screenedOut,
+      // originatedInbound and templateWaitAttempt, and rebuilding it from one
+      // destructured field dropped all three silently — they are optional, so
+      // TypeScript had nothing to complain about.
+      //
+      // templateWaitAttempt is the damaging one: handleNewLead re-enqueues with
+      // attempt+1 while an org's templates are still pending, and reads the
+      // count back to give up eventually. Arriving as undefined every time, the
+      // counter reset to 1 on every pass — a lead in a template-pending org
+      // re-queued itself for ever. screenedOut losing its way meant a message
+      // already judged not-an-enquiry got the full paid outreach anyway.
+      await handleNewLead(job.data);
       logger.info({ jobId: job.id, leadId }, "✓ handle-new-lead complete");
     } catch (err) {
       reportError(err, { job: "handle-new-lead", jobId: job.id, leadId });

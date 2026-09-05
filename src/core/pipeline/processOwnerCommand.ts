@@ -17,6 +17,10 @@
  *   skip | snooze | later | not now
  *     → no change; owner receives an ack ("noted")
  *
+ * A status command must be THREE WORDS OR FEWER. Owners answer an alert with
+ * "won", "not interested", "spoke to him"; a sentence is a message meant for the
+ * customer. Without that rule "wo bhai kal aa jao" was read as "won".
+ *
  * RELAY COMMAND — anything else is forwarded to the lead:
  *
  *   "Can you come to the site on Sunday at 11am?"
@@ -45,6 +49,16 @@ type ParsedCommand =
   | { kind: "SNOOZE" }
   | { kind: "CANCEL" };
 
+/**
+ * A status reply is short: "won", "lost", "called", "not interested",
+ * "spoke to him". Anything longer is the owner writing to the customer.
+ * Three words is the ceiling because "spoke to him" and "call done please" are
+ * real, and every false positive we have seen was four words or more.
+ */
+function isTerse(text: string): boolean {
+  return text.split(/\s+/).filter(Boolean).length <= 3;
+}
+
 /** Exported for tests — the grammar is a safety surface, not an implementation detail. */
 export function parseCommand(raw: string): ParsedCommand {
   const t = raw.trim().toLowerCase();
@@ -56,16 +70,34 @@ export function parseCommand(raw: string): ParsedCommand {
   if (/^(cancel|cancell|reschedul|postpone|can'?t make|nahi ho payega)/.test(t))
     return { kind: "CANCEL" };
 
-  if (/^(won?|converted?|sale|deal|closed)/.test(t))
+  // ── Status commands ────────────────────────────────────────────────────────
+  // These used to be bare prefix matches, and `won?` — "wo" with an optional n —
+  // matched the single most common word in Hinglish. "wo bhai kal aa jao" and
+  // "would you like a visit?" were both read as the owner declaring the deal WON:
+  // the message was never relayed to the customer even though the owner believed
+  // it had been, and the lead was marked CONVERTED, quietly corrupting the one
+  // number an agency shows its client. `deal` swallowed "dealer se baat karo",
+  // `sale` swallowed "sale price kya hai", `lose` swallowed "loser".
+  //
+  // Two guards, because either alone still lets real messages through:
+  //   • \b after the keyword  — "deal" no longer matches "dealer"
+  //   • isTerse()             — a status reply is a word or three ("won", "not
+  //     interested", "spoke to him"). A sentence is a message for the customer,
+  //     so anything longer is relayed no matter what it starts with.
+  //
+  // CANCEL above is deliberately NOT terse-gated: missing a cancel is worse than
+  // a false one — it both leaves a booked appointment standing and forwards the
+  // word "cancel" to the customer — and its keywords are not ordinary openers.
+  if (isTerse(t) && /^(won|win|converted?|sale|deal|closed|booked)\b/.test(t))
     return { kind: "STATUS", status: "CONVERTED" };
 
-  if (/^(lost?|lose|junk|spam|fake|not interested|reject|disqualif)/.test(t))
+  if (isTerse(t) && /^(lost|lose|junk|spam|fake|not interested|no interest|reject(ed)?|disqualif)\b/.test(t))
     return { kind: "STATUS", status: "DISQUALIFIED" };
 
-  if (/^(call(ed)?( done)?|spoke|contacted?|follow.?up( done)?)/.test(t))
+  if (isTerse(t) && /^(call(ed)?( done)?|spoke|contacted?|follow.?up( done)?)\b/.test(t))
     return { kind: "STATUS", status: "QUALIFIED" };
 
-  if (/^(skip|snooze|later|not now|remind)/.test(t))
+  if (isTerse(t) && /^(skip|snooze|later|not now|remind)\b/.test(t))
     return { kind: "SNOOZE" };
 
   return { kind: "RELAY", message: raw.trim() };

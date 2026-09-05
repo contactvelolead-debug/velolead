@@ -12,7 +12,6 @@ import { parseCommand } from "@/core/pipeline/processOwnerCommand";
 import { phoneVariants } from "@/core/leads/findLead";
 import { clientIp } from "@/lib/rateLimit";
 import type { HandleNewLeadPayload } from "@/queue/jobs";
-import { handleNewLead } from "@/core/pipeline/handleNewLead";
 
 // ── F-01 — owner command grammar mis-fires on ordinary relay text ────────────
 // processOwnerCommand.ts:59-71. The prefix regexes are unanchored, so common
@@ -130,5 +129,4 @@ test("F-12: handleNewLead accepts the full job payload, and the worker must forw
     `worker/index.ts calls handleNewLead(${call}) — it must pass job.data so that ` +
     "originatedInbound / screenedOut / templateWaitAttempt are not silently dropped",
   );
-  assert.equal(typeof handleNewLead, "function");
 });

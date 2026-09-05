@@ -22,10 +22,34 @@ export interface LeadRef {
   phone: string | null;
 }
 
-/** Common Indian phone formats for the same 10-digit mobile. */
+/**
+ * Every way the same number might be stored.
+ *
+ * This used to build ONLY the +91 forms of the last ten digits, which meant a
+ * lead stored with any other country code could never be found again: an NRI
+ * enquiring on +14155551234 was looked up as +914155551234, matched nothing,
+ * and their WhatsApp reply was treated as coming from a stranger — a second,
+ * duplicate lead, and a conversation detached from the one the owner is
+ * looking at. NRI buyers are a real segment for exactly the businesses this
+ * sells to, so it was not a theoretical gap.
+ *
+ * The number AS STORED now always comes first. The Indian forms are added only
+ * when the last ten digits actually look like an Indian mobile (they start
+ * 6–9); generating them for a foreign number would invent variants that could
+ * collide with a genuine Indian lead.
+ */
 export function phoneVariants(phoneRaw: string): string[] {
-  const last10 = phoneRaw.replace(/\D/g, "").slice(-10);
-  return [`+91${last10}`, `91${last10}`, last10];
+  const digits = phoneRaw.replace(/\D/g, "");
+  if (!digits) return [];
+  const last10 = digits.slice(-10);
+
+  const out = new Set<string>([`+${digits}`, digits]);
+  if (/^[6-9]\d{9}$/.test(last10)) {
+    out.add(`+91${last10}`);
+    out.add(`91${last10}`);
+    out.add(last10);
+  }
+  return Array.from(out);
 }
 
 // ── Phone lookups ───────────────────────────────────────────────────────────
