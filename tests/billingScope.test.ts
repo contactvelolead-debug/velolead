@@ -179,18 +179,18 @@ test("agency yearly matches monthly entitlements (cycle changes price, not limit
 });
 
 test("EVERY plan stays profitable at its cap, even on the worst conversations", () => {
-  // Measured 27 Aug 2026 against the real classify prompt on Haiku 4.5, including
-  // the template a silent lead still costs and the follow-up templates after it:
+  // Cost per lead is CLAUDE ONLY: every production org sends on its own WhatsApp
+  // credentials and Meta bills the customer directly, so messaging never reaches
+  // our bill. Measured against the real prompts on Haiku 4.5 ($1/M in, $5/M out):
   //
-  //   realistic  35% of leads reply, 5 messages   ₹1.89
-  //   extreme    50% reply, 14 messages           ₹3.98
+  //   extreme   50% reply, 14 messages   ₹2.00   (~10 qualify runs, long transcript)
   //
   // The cap is the hard ceiling — past it getLeadUsage() blocks all paid work —
   // so cap × cost is genuinely the worst this can get. A cap set by "sounds
   // generous" rather than by margin is how a plan goes underwater at full usage,
   // which is exactly what the old Team tier did.
-  const EXTREME_PAISE = 398;
-  const FLOOR = 0.5;
+  const EXTREME_PAISE = 200;
+  const FLOOR = 0.55;
 
   for (const key of MONTHLY_PLAN_KEYS) {
     const plan = PLAN_CATALOG[key];
@@ -200,6 +200,28 @@ test("EVERY plan stays profitable at its cap, even on the worst conversations", 
       margin > FLOOR,
       `${key}: ₹${cogs / 100} of cost against ₹${plan.amountPaise / 100} leaves ` +
       `${(margin * 100).toFixed(0)}% — under the ${FLOOR * 100}% floor`,
+    );
+  }
+});
+
+test("no plan goes underwater even if messaging ever lands back on our bill", () => {
+  // The caps above assume the customer pays Meta. That is true today and it is
+  // enforced (resolveWaTransport refuses the env fallback in production), but it
+  // is a BUSINESS-MODEL assumption, not a law — reselling messages through a
+  // partner account would put ₹3.98/lead back on us overnight. This is the
+  // safety net for that day: the plans would earn less, but none of them would
+  // cost more than it charges. If this ever fails, the caps must move BEFORE
+  // any resold messaging ships.
+  const ALL_IN_PAISE = 398;
+  const SURVIVAL_FLOOR = 0.2;
+
+  for (const key of MONTHLY_PLAN_KEYS) {
+    const plan = PLAN_CATALOG[key];
+    const cogs = (plan.entitlements.leadCapPerMonth ?? 0) * ALL_IN_PAISE;
+    const margin = (plan.amountPaise - cogs) / plan.amountPaise;
+    assert.ok(
+      margin > SURVIVAL_FLOOR,
+      `${key}: on all-in messaging costs this leaves only ${(margin * 100).toFixed(0)}%`,
     );
   }
 });

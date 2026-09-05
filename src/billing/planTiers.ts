@@ -6,18 +6,21 @@
  * here and the plan, its yearly twin, its displayed copy and its enforced limits
  * all follow together.
  *
- * ── How these numbers were set (measured 27 Aug 2026, not guessed) ───────────
- * Cost per lead, using the real classify prompt (1,541 tokens) on Haiku 4.5,
- * WhatsApp template + GST, and BSP markup:
+ * ── How these numbers were set (measured, not guessed) ───────────────────────
+ * Cost per lead is now CLAUDE ONLY. Every production org sends through its own
+ * WhatsApp credentials — self-managed Gupshup, or its own Meta app — and
+ * resolveWaTransport refuses the env fallback in production, so Meta bills the
+ * customer directly and no message cost lands on us. The earlier figures on this
+ * table (₹1.89 realistic / ₹3.98 extreme) bundled that messaging spend, and kept
+ * the caps far tighter than the economics actually require.
  *
- *   realistic   35% of leads reply, 5 messages each    ₹1.89
- *   heavy       50% reply, 8 messages                  ₹2.69
- *   extreme     50% reply, 14 messages                 ₹3.98
+ * Measured against the real prompts on Haiku 4.5 ($1/M in, $5/M out) — classify
+ * system 1,304 tokens, conversation-reply system ~1,194, inbound screen 537:
  *
- * A lead who NEVER replies is not free. It takes the first-contact template plus
- * every follow-up template, because a lead with no open 24-hour session can only
- * be reached by template — four templates before a single word is exchanged.
- * Missing that is what made an earlier version of these numbers too optimistic.
+ *   a lead who never replies (~65%)   ₹0     — no Claude call is made at all
+ *   a lead who replies                ₹1.51  — ~4 qualify runs after burst dedup
+ *   realistic blended                 ₹0.53
+ *   extreme  50% reply, 14 messages   ₹2.00  — ~10 runs on a long transcript
  *
  * Every cap below is sized to keep gross margin above 55% at the EXTREME case.
  * The cap is also the hard cost ceiling rather than a marketing number: past it,
@@ -89,15 +92,29 @@ export const INDIVIDUAL_TIERS: Tier[] = [
  * 10-slot plan instead of paying for 15. Fixed far-apart tiers are what leave an
  * agency with 8 clients, or 30, without a sensible option.
  *
+ * ── Why the agency caps are ~2.5x the individual ones, per business ──────────
+ * These sold ~200 leads per client business per month. We sell to LEAD-GEN
+ * agencies: a single Meta campaign for one SME routinely produces 200–500 leads
+ * a month, so that cap was reachable in a normal month — and hitting it does not
+ * degrade gracefully, it PAUSES outreach on somebody's client mid-month. For an
+ * individual plan a cap is an upgrade prompt; for an agency it is an outage on a
+ * business they are answerable to, and it is the one failure most likely to end
+ * the relationship. At ~500 leads per business the extreme case still leaves
+ * >60% margin, so the tight caps were buying nothing.
+ *
+ * The per-business cap tapers as tiers grow (500 → 400), because the per-business
+ * PRICE tapers too (₹2,800 → ₹2,150). Holding both flat would have made the top
+ * tier the thinnest one.
+ *
  * Seats are deliberately generous: charging an agency more every time it hires
  * punishes exactly the growth we want to fund. Client slots do the monetising.
  */
 export const AGENCY_TIERS: Tier[] = [
-  { slug: "agency5",  name: "Agency 5",  monthly: 13999, leadCap: 1000, seats: 15, clients: 5,  features: [] },
-  { slug: "agency10", name: "Agency 10", monthly: 25999, leadCap: 2000, seats: 25, clients: 10, features: [] },
-  { slug: "agency15", name: "Agency 15", monthly: 37999, leadCap: 3000, seats: 35, clients: 15, features: [] },
-  { slug: "agency25", name: "Agency 25", monthly: 57999, leadCap: 5000, seats: 55, clients: 25, features: [] },
-  { slug: "agency40", name: "Agency 40", monthly: 85999, leadCap: 8000, seats: 85, clients: 40, features: [] },
+  { slug: "agency5",  name: "Agency 5",  monthly: 13999, leadCap:  2500, seats: 15, clients: 5,  features: [] },
+  { slug: "agency10", name: "Agency 10", monthly: 25999, leadCap:  5000, seats: 25, clients: 10, features: [] },
+  { slug: "agency15", name: "Agency 15", monthly: 37999, leadCap:  7000, seats: 35, clients: 15, features: [] },
+  { slug: "agency25", name: "Agency 25", monthly: 57999, leadCap: 11000, seats: 55, clients: 25, features: [] },
+  { slug: "agency40", name: "Agency 40", monthly: 85999, leadCap: 16000, seats: 85, clients: 40, features: [] },
 ];
 
 function agencyFeatures(t: Tier): string[] {
