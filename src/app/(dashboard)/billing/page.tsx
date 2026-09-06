@@ -121,6 +121,14 @@ export default async function BillingPage({
   // customer resolves to itself, so this is the same lookup as before.
   const billing = await resolveBillingState(orgId);
 
+  // An org with no subscription whose trial date has passed. `allowed` is false
+  // for both of these and for a never-started org, so the date is what separates
+  // "your week ran out" from "you have not begun".
+  const trialExpired =
+    !billing.allowed &&
+    Boolean(billing.trialEndsAt) &&
+    billing.trialEndsAt!.getTime() <= Date.now();
+
   const subscription = await db.subscription.findUnique({
     where:  { orgId: billing.billingOrgId },
     select: { status: true, planKey: true, currentPeriodEnd: true, razorpaySubId: true },
@@ -243,11 +251,32 @@ export default async function BillingPage({
           )}
         </Card>
       ) : !billing.inherited ? (
-        <Card className="bg-blue-50 border-blue-200">
-          <p className="text-sm text-blue-700">
-            Choose a plan below to get started. New leads get a response in under 60 seconds.
-          </p>
-        </Card>
+        /* No subscription. Two very different people land here: someone still
+           inside their free week, and someone whose week just ran out and who
+           has been redirected off every other page. Telling them both to
+           "choose a plan to get started" leaves the second one guessing why
+           their dashboard disappeared. */
+        trialExpired ? (
+          <Card className="bg-amber-50 border-amber-200 space-y-2">
+            <p className="text-sm font-semibold text-amber-900">
+              Your 7-day free trial has ended
+            </p>
+            <p className="text-sm text-amber-800 leading-relaxed">
+              Your leads and conversations are all still here, and nothing has been
+              deleted. New leads are still being captured — but until you choose a
+              plan they are not being answered automatically.
+            </p>
+            <p className="text-sm text-amber-800">
+              Pick a plan below to switch responses back on.
+            </p>
+          </Card>
+        ) : (
+          <Card className="bg-blue-50 border-blue-200">
+            <p className="text-sm text-blue-700">
+              Choose a plan below to get started. New leads get a response in under 60 seconds.
+            </p>
+          </Card>
+        )
       ) : null}
 
       {/* Invoice history */}
@@ -274,35 +303,6 @@ export default async function BillingPage({
             emptyLabel="No invoices yet — they appear here after your first payment."
           />
         </div>
-      )}
-
-      {/* Plans — labelled change-plan when already subscribed. Hidden entirely for
-          a managed client org: its plan belongs to the agency, and letting it
-          check out would open a second subscription for the same business. */}
-      {!billing.inherited && (
-      <>
-      <div className="space-y-3">
-        <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">
-          {subscription ? "Change plan — monthly" : "Monthly plans"}
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {individualKeys.map((k, i) => monthlyPrices[i] === null ? null : (
-            <PlanCard key={k} planKey={k} amountPaise={monthlyPrices[i]!} currentPlanKey={subscription?.planKey ?? null} />
-          ))}
-        </div>
-      </div>
-
-      <div className="space-y-3">
-        <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">
-          Yearly plans <span className="text-valid normal-case tracking-normal font-semibold">— save 2 months</span>
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {yearlyKeys.map((k, i) => yearlyPrices[i] === null ? null : (
-            <PlanCard key={k} planKey={k} amountPaise={yearlyPrices[i]!} currentPlanKey={subscription?.planKey ?? null} />
-          ))}
-        </div>
-      </div>
-      </>
       )}
 
       {/* Agency ladder — priced per client business, so an agency picks the tier
@@ -377,6 +377,36 @@ export default async function BillingPage({
           and we will price it.
         </p>
       </div>
+
+      {/* Plans — labelled change-plan when already subscribed. Hidden entirely for
+          a managed client org: its plan belongs to the agency, and letting it
+          check out would open a second subscription for the same business. */}
+      {!billing.inherited && (
+      <>
+      <div className="space-y-3">
+        <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">
+          {subscription ? "Change plan — monthly" : "Monthly plans"}
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {individualKeys.map((k, i) => monthlyPrices[i] === null ? null : (
+            <PlanCard key={k} planKey={k} amountPaise={monthlyPrices[i]!} currentPlanKey={subscription?.planKey ?? null} />
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">
+          Yearly plans <span className="text-valid normal-case tracking-normal font-semibold">— save 2 months</span>
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {yearlyKeys.map((k, i) => yearlyPrices[i] === null ? null : (
+            <PlanCard key={k} planKey={k} amountPaise={yearlyPrices[i]!} currentPlanKey={subscription?.planKey ?? null} />
+          ))}
+        </div>
+      </div>
+      </>
+      )}
+
 
       {/* Set the expectation where the price is decided, not after the first
           Gupshup invoice. A customer who discovers a second bill later assumes it

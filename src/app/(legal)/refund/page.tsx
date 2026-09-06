@@ -21,7 +21,7 @@ export default function RefundPage() {
 
       <Section title="1. Free trial">
         <p>
-          Every new organisation gets a <strong>10-day free trial</strong> with full access
+          Every new organisation gets a <strong>7-day free trial</strong> with full access
           and no payment details required. If you do not subscribe, the trial simply ends
           and nothing is charged. Your leads and data stay in your account.
         </p>

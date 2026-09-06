@@ -25,7 +25,7 @@ export default function TermsPage() {
         <ul className="list-disc pl-5 space-y-1">
           <li>Plans are billed monthly or yearly via Razorpay; access requires an active subscription.</li>
           <li>Plan limits (e.g. monthly lead volume, team seats) are enforced. Over a lead cap, automated outreach pauses but your leads are still captured.</li>
-          <li>Every new organisation gets a 10-day free trial. No card is required to start it.</li>
+          <li>Every new organisation gets a 7-day free trial. No card is required to start it.</li>
           <li>You may cancel anytime; access continues to the end of the paid period. See our <a href="/refund" className="text-brand hover:underline">Refund &amp; Cancellation Policy</a> for when money is returned.</li>
         </ul>
       </Section>

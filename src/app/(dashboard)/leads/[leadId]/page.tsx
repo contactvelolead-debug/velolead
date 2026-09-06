@@ -232,6 +232,7 @@ export default async function LeadPage({ params }: { params: { leadId: string } 
           <div className="space-y-2">
             <a
               href={`tel:${lead.phone.replace(/\s/g, "")}`}
+              title="Opens your phone&apos;s dialer — tap this on your mobile, not on a laptop"
               className="flex items-center justify-center gap-2 w-full min-h-[48px] rounded-lg bg-brand hover:bg-brand-dark active:scale-[.98] text-white font-bold text-sm transition-colors"
             >
               📞 {lead.phone}
@@ -244,6 +245,13 @@ export default async function LeadPage({ params }: { params: { leadId: string } 
             >
               💬 WhatsApp
             </a>
+            {/* Said once, on the one screen with room for it. Call is a tel:
+                link — it hands the number to the phone's dialer. On a laptop
+                the browser has nothing to hand it to, so an owner testing at
+                their desk reads a working button as a dead one. */}
+            <p className="text-xs text-gray-400 text-center pt-0.5">
+              Call opens your phone&rsquo;s dialer — use it from your mobile.
+            </p>
           </div>
         )}
 

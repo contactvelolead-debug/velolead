@@ -12,9 +12,16 @@ import { db } from "@/db/prisma";
 import { logger } from "@/lib/logger";
 
 // Length of the free self-serve trial granted to every brand-new org on signup.
-// 10 days, not 14: an SME either sees leads land in the first week or never
-// opens the app again — the extra week only delays the paying decision.
-const TRIAL_DAYS = 10;
+//
+// SEVEN days, and it must stay seven: it is the number said out loud in the
+// agency pitch ("saat din aap sirf dekhiye"). A trial that silently runs longer
+// than the offer makes the offer a guess, and one that runs shorter makes it a
+// broken promise. Trial length is a sales commitment before it is a constant.
+//
+// Seven also matches how this product proves itself. The owner sees leads
+// answered in the first days or never opens the app again; extra weeks only
+// delay the decision.
+const TRIAL_DAYS = 7;
 
 export interface OrgSession {
   user: {
@@ -119,7 +126,7 @@ async function provisionUser(clerkUserId: string): Promise<OrgSession> {
         data: {
           name:        orgName,
           language:    "HINGLISH",
-          // Self-serve 10-day trial. While unexpired, the org has full access
+          // Self-serve 7-day trial. While unexpired, the org has full access
           // capped at Starter limits — no manual DB seeding, no payment needed.
           trialEndsAt: new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000),
           users: {

@@ -232,6 +232,7 @@ export default async function LeadsPage({
               <div className="space-y-2">
                 <a
                   href={`tel:${lead.phone.replace(/\s/g, "")}`}
+                  title="Opens your phone&apos;s dialer — tap this on your mobile, not on a laptop"
                   className="flex items-center justify-center gap-2 w-full min-h-[48px] rounded-lg bg-brand hover:bg-brand-dark active:scale-[.98] text-white font-bold text-sm transition-colors"
                 >
                   📞 Call {lead.phone}
