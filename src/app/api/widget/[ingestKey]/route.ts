@@ -14,6 +14,7 @@
 import { NextRequest } from "next/server";
 import { env } from "@/lib/env";
 import { rateLimit, clientIp } from "@/lib/rateLimit";
+import { isValidIngestKey } from "@/lib/ingestKey";
 
 const CACHE_SECONDS = 3600; // 1 hour
 
@@ -43,8 +44,8 @@ export async function GET(
   // Checked by shape, not by a database lookup: this endpoint is public and
   // cacheable, so it must not fan out a query per request, and an unknown-but-
   // well-formed key already produces a widget that simply posts to a 401.
-  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (!UUID.test(ingestKey)) {
+  // The rule lives in @/lib/ingestKey so the TEST imports the same code.
+  if (!isValidIngestKey(ingestKey)) {
     return new Response("// invalid key", {
       status: 400,
       headers: { "Content-Type": "application/javascript" },

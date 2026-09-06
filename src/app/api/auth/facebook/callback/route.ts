@@ -17,6 +17,7 @@ import { encryptToken } from "@/lib/tokenCrypto";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { fetchWithTimeout } from "@/lib/fetchWithTimeout";
+import { redactSecrets } from "@/lib/redactSecrets";
 
 const GRAPH_VERSION = "v19.0";
 const isProd = process.env.NODE_ENV === "production";
@@ -48,12 +49,10 @@ async function describeGraphFailure(label: string, res: Response): Promise<Error
   } catch {
     excerpt = "(body unreadable)";
   }
-  const scrubbed = excerpt
-    // "access_token":"EAA..."  /  access_token=EAA...
-    .replace(/("?(?:access_token|client_secret|code)"?\s*[:=]\s*"?)[^",&\s}]+/gi, '$1[redacted]')
-    // Any bare Facebook-looking token that slipped through another key name.
-    .replace(/\bEA[A-Za-z0-9_-]{20,}/g, "[redacted]");
-  return new Error(`${label} (HTTP ${res.status}): ${scrubbed}`);
+  // The rule lives in @/lib/redactSecrets so the TEST imports the same code.
+  // It was inline here with a copy in the test file, which meant the test kept
+  // passing whatever this actually did.
+  return new Error(`${label} (HTTP ${res.status}): ${redactSecrets(excerpt)}`);
 }
 
 export async function GET(req: NextRequest) {

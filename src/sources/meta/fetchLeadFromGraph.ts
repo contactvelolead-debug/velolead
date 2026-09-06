@@ -32,6 +32,24 @@ export class GraphTokenError extends Error {
 
 const GRAPH_VERSION = "v19.0";
 
+/**
+ * Is the single-org dev fallback allowed to run?
+ *
+ * Exported so the TEST drives THIS function instead of a copy of it. The gate
+ * was inline and the test re-declared it, so reverting to the old
+ * `!== "production"` would not have failed a single test.
+ *
+ * Opt IN to development rather than opting OUT of production: `!== "production"`
+ * is TRUE when NODE_ENV is unset — a mis-set start command, or a process manager
+ * that does not export it — and this fallback routes an unknown page's leads to
+ * whichever META source happens to exist first. For a tenant-routing decision the
+ * default has to be the safe one, so unset means production and production fails
+ * closed.
+ */
+export function devFallbackActive(nodeEnv: string | undefined): boolean {
+  return nodeEnv === "development";
+}
+
 // ── Graph API response schema ─────────────────────────────────────────────────
 
 const fieldDataSchema = z.object({
@@ -87,7 +105,7 @@ async function resolveSource(pageId: string): Promise<SourceContext | null> {
   // page's leads to whichever META source happens to exist first. For a
   // tenant-routing decision the default has to be the safe one, not the convenient
   // one: unset now means production, and production fails closed.
-  if (process.env.NODE_ENV === "development" && env.META_PAGE_ACCESS_TOKEN) {
+  if (devFallbackActive(process.env.NODE_ENV) && env.META_PAGE_ACCESS_TOKEN) {
     const fallback = await db.leadSource.findFirst({
       where:  { type: "META", isActive: true },
       select: { id: true, orgId: true },
