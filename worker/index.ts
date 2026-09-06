@@ -34,6 +34,7 @@ import { sendWarmDigestToAllOrgs } from "@/core/pipeline/sendWarmDigest";
 import { sendAppointmentReminder } from "@/core/pipeline/sendAppointmentReminder";
 import { sendDailyAgendaToAllOrgs } from "@/core/pipeline/sendDailyAgenda";
 import { pruneOldEvents, pruneRateLimits } from "@/core/maintenance/pruneEvents";
+import { runSubscriptionReconciliation } from "@/core/billing/reconcileSubscriptions";
 import { withCronLock, CRON_LOCK } from "@/queue/withCronLock";
 import { writeHeartbeat, HEARTBEAT_INTERVAL_MS } from "@/core/health/workerHeartbeat";
 import { reportError }          from "@/lib/reportError";
@@ -340,6 +341,27 @@ async function main() {
       logger.info({ jobId: job.id }, "✓ send-daily-agenda complete");
     } catch (err) {
       reportError(err, { job: "send-daily-agenda", jobId: job.id });
+      throw err;
+    }
+  });
+
+  // ── reconcile-billing ─────────────────────────────────────────────────────
+  // Read-only sweep: ask Razorpay what it is charging for and flag anything this
+  // database does not recognise. The automated paths are careful — checkout
+  // cancels nothing, and the cutover records a failed cancel — but a hand-made
+  // subscription, or a missed alert, is money leaving a customer's account that
+  // we cannot see. 03:30 UTC = 09:00 IST, so a finding lands at the start of the
+  // working day rather than overnight.
+  await boss.schedule(JOB_NAMES.RECONCILE_BILLING, "30 3 * * *");
+
+  await boss.work(JOB_NAMES.RECONCILE_BILLING, async (job) => {
+    logger.info({ jobId: job.id }, "→ reconcile-billing");
+    try {
+      await withCronLock(CRON_LOCK.RECONCILE_BILLING, "reconcile-billing", () =>
+        runSubscriptionReconciliation());
+      logger.info({ jobId: job.id }, "✓ reconcile-billing complete");
+    } catch (err) {
+      reportError(err, { job: "reconcile-billing", jobId: job.id });
       throw err;
     }
   });

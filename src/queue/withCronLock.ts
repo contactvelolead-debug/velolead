@@ -58,6 +58,7 @@ export const CRON_LOCK = {
   PRUNE_EVENTS:   48_0002,
   WARM_DIGEST:    48_0003,
   DAILY_AGENDA:   48_0004,
+  RECONCILE_BILLING: 48_0005,
 } as const;
 
 /**

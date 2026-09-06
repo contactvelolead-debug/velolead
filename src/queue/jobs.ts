@@ -19,6 +19,7 @@ export const JOB_NAMES = {
   SCREEN_INBOUND:     "screen-inbound",      // is this unknown WhatsApp sender a customer?
   SEND_APPOINTMENT_REMINDER: "send-appointment-reminder", // -24h / -2h before a booked slot
   SEND_DAILY_AGENDA:  "send-daily-agenda",   // daily cron — the owner's booked day
+  RECONCILE_BILLING:  "reconcile-billing",   // daily cron — Razorpay subs with no local row
 } as const;
 
 export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES];
