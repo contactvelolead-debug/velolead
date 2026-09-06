@@ -17,6 +17,7 @@ import { getCurrentUser } from "@/auth/currentUser";
 import { getPlan, type PlanKey } from "@/billing/plans";
 import { getRazorpay, isRazorpayConfigured } from "@/lib/razorpay";
 import { resolveBillingState } from "@/core/billing/billingScope";
+import { startPlanCheckout } from "@/core/billing/planCheckout";
 import { env } from "@/lib/env";
 import { db } from "@/db/prisma";
 import { logger } from "@/lib/logger";
@@ -77,112 +78,96 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // ── Prevent a double-charge on plan change/upgrade ────────────────────────
-  // If the org already has a Razorpay subscription, cancel it BEFORE creating the
-  // new one. Otherwise the old subscription keeps billing forever at Razorpay: the
-  // upsert below overwrites our razorpaySubId, so the old sub's charge webhooks no
-  // longer match any row and its recurring charges become invisible double-billing.
-  //
-  // We cancel-at-cycle-end for an ACTIVE sub (the customer keeps the time they
-  // already paid for; the old plan simply never renews) and cancel immediately for
-  // a never-paid CREATED/HALTED sub (nothing to preserve). Either way the org is
-  // left with exactly one subscription that will bill going forward. Best-effort:
-  // if the old sub is already gone on Razorpay's side we log and continue so a
-  // stale row can never block a fresh checkout.
   // ── One checkout at a time, per org ───────────────────────────────────────
-  // Read-old-sub → cancel → create-new → overwrite is a read-then-write, and two
-  // of them interleaving is not cosmetic: BOTH create a subscription at Razorpay,
-  // only the last is written to razorpaySubId, and the other keeps charging the
-  // customer every month with no local row for its webhooks to match. A double
-  // click on Subscribe is enough to do it.
+  // Read-then-write: two interleaving checkouts would BOTH create a subscription
+  // at Razorpay, and only one id would survive in the row — the other would keep
+  // charging the customer with nothing local pointing at it. A double click on
+  // Subscribe is enough to do it, so they are serialised per org.
   //
   // The lock is transaction-scoped (pg_advisory_xact_lock), NOT session-scoped:
   // Prisma hands out a pooled connection per query, so a session lock taken on
   // one connection and released on another would leak and lock the org out for
-  // good. $transaction pins one connection for the whole callback, and the lock
-  // is released by COMMIT/ROLLBACK no matter how we leave.
+  // good. $transaction pins one connection for the whole callback and the lock is
+  // released by COMMIT/ROLLBACK however we leave.
   //
-  // It BLOCKS rather than rejecting. A second checkout that waits its turn then
-  // re-reads `existing`, finds the subscription the first one just made, and
-  // cancels it before creating its own — so serialising is enough to guarantee
-  // exactly one live subscription, with no error shown to the customer. The
-  // timeouts bound the Razorpay calls made inside; on breach the transaction
-  // rolls back and the customer sees the same 502 as any other failure.
+  // It BLOCKS rather than rejecting: a second checkout waits its turn, then
+  // re-reads the row and parks its own pending id — no error shown to the
+  // customer. The timeouts bound the Razorpay call made inside.
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`
       SELECT pg_advisory_xact_lock(${QUOTA_LOCK_NAMESPACE}::int, ${orgQuotaLockKey(orgId)}::int)`;
 
-    const existing = await tx.subscription.findUnique({
-      where:  { orgId },
-      select: { razorpaySubId: true, status: true },
+    // ── What this route deliberately does NOT do ────────────────────────────
+    // It does not cancel the old subscription, and it does not move an ACTIVE
+    // customer's status. Both used to happen here, before the Razorpay modal had
+    // even rendered, so opening a plan change cost a paying customer their
+    // dashboard and paused their leads — permanently if they then dismissed the
+    // modal. Cutover now happens in the subscription.activated webhook, which is
+    // the only signed proof that the money actually moved.
+    // See @/core/billing/planCheckout.
+    const result = await startPlanCheckout(
+      { orgId, planKey: plan.key, razorpayPlanId },
+      {
+        findSubscription: async (id) =>
+          tx.subscription.findUnique({
+            where:  { orgId: id },
+            select: {
+              razorpaySubId: true, planKey: true, status: true,
+              pendingRazorpaySubId: true, pendingPlanKey: true,
+            },
+          }),
+
+        createRazorpaySubscription: async ({ planId, orgId: oid, planKey }) =>
+          getRazorpay().subscriptions.create({
+            plan_id:         planId,
+            customer_notify: 1,
+            quantity:        1,
+            total_count:     0, // 0 = recurring until cancelled
+            // notes is read back by the webhook from Razorpay's servers, never
+            // from a future client request.
+            notes: { orgId: oid, planKey },
+          }) as Promise<{ id: string }>,
+
+        savePending: async (id, pending) => {
+          await tx.subscription.update({ where: { orgId: id }, data: pending });
+        },
+
+        saveFresh: async (id, fresh) => {
+          await tx.subscription.upsert({
+            where:  { orgId: id },
+            create: { orgId: id, ...fresh, status: "CREATED" },
+            update: {
+              ...fresh,
+              status:               "CREATED",
+              currentPeriodStart:   null,
+              currentPeriodEnd:     null,
+              // A previous abandoned checkout must not linger and later be
+              // promoted by a stray webhook.
+              pendingRazorpaySubId: null,
+              pendingPlanKey:       null,
+              pendingStartedAt:     null,
+            },
+          });
+        },
+      },
+    );
+
+    if (!result.ok) {
+      logger.error({ orgId, planKey: plan.key }, "billing/checkout: could not create Razorpay subscription");
+      return NextResponse.json({ error: result.error }, { status: result.status });
+    }
+
+    logger.info(
+      { orgId, planKey: plan.key, razorpaySubId: result.razorpaySubId, mode: result.mode },
+      result.mode === "pending"
+        ? "billing/checkout: plan change started — current plan untouched until the webhook confirms payment"
+        : "billing/checkout: subscription created",
+    );
+
+    return NextResponse.json({
+      subscriptionId: result.razorpaySubId,
+      // Publishable key — safe to send to the client
+      keyId: env.RAZORPAY_KEY_ID,
     });
-    const TERMINAL: ReadonlyArray<string> = ["CANCELLED", "COMPLETED", "EXPIRED"];
-    if (existing?.razorpaySubId && !TERMINAL.includes(existing.status)) {
-      const atCycleEnd = existing.status === "ACTIVE";
-      try {
-        await getRazorpay().subscriptions.cancel(existing.razorpaySubId, atCycleEnd);
-        logger.info(
-          { orgId, oldSubId: existing.razorpaySubId, atCycleEnd },
-          "billing/checkout: cancelled previous subscription before plan change",
-        );
-      } catch (err) {
-        logger.warn(
-          { orgId, oldSubId: existing.razorpaySubId, err: String(err) },
-          "billing/checkout: could not cancel previous subscription — continuing",
-        );
-      }
-    }
-
-    try {
-      // Create the subscription on Razorpay's side.
-      // notes embeds the canonical planKey and orgId so the webhook can read
-      // them from Razorpay's servers — never from a future client request.
-      const rzpSub = await getRazorpay().subscriptions.create({
-        plan_id:         razorpayPlanId,
-        customer_notify: 1,
-        quantity:        1,
-        total_count:     0, // 0 = recurring until cancelled
-        notes: {
-          orgId:   orgId,
-          planKey: plan.key,
-        },
-      });
-
-      // Persist the subscription row immediately so the webhook can match by razorpaySubId.
-      await tx.subscription.upsert({
-        where:  { orgId },
-        create: {
-          orgId,
-          razorpaySubId: rzpSub.id,
-          planKey:       plan.key,
-          status:        "CREATED",
-        },
-        update: {
-          razorpaySubId: rzpSub.id,
-          planKey:       plan.key,
-          status:        "CREATED",
-          // Reset period dates — new subscription
-          currentPeriodStart: null,
-          currentPeriodEnd:   null,
-        },
-      });
-
-      logger.info(
-        { orgId, planKey: plan.key, razorpaySubId: rzpSub.id },
-        "billing/checkout: subscription created",
-      );
-
-      return NextResponse.json({
-        subscriptionId: rzpSub.id,
-        // Publishable key — safe to send to the client
-        keyId: env.RAZORPAY_KEY_ID,
-      });
-    } catch (err) {
-      logger.error({ orgId, err }, "billing/checkout: failed to create Razorpay subscription");
-      return NextResponse.json(
-        { error: "Failed to create subscription — please try again" },
-        { status: 502 },
-      );
-    }
   }, { timeout: 30_000, maxWait: 15_000 });
 }

@@ -452,6 +452,25 @@ model Subscription {
 
   status             SubscriptionStatus @default(CREATED)
 
+  // ── In-flight plan change ────────────────────────────────────────────────
+  // A customer switching plans keeps their CURRENT subscription — id, planKey
+  // and ACTIVE status — untouched while the new one is only *started*. The new
+  // Razorpay subscription lands here instead, and is promoted into the columns
+  // above only when subscription.activated arrives for it.
+  //
+  // Before this, checkout overwrote the live row with status CREATED, which is a
+  // BLOCKED status: an existing paying customer lost dashboard access and had
+  // their outreach paused the moment they clicked "switch plan" — and
+  // permanently, if they then dismissed the Razorpay modal.
+  pendingRazorpaySubId String?   @unique // sub_xxx awaiting its first payment
+  pendingPlanKey       String?           // the plan they are switching TO
+  pendingStartedAt     DateTime?         // when checkout was opened (for reconciliation)
+
+  // Set when the OLD subscription could not be cancelled at cutover. It is still
+  // billable at Razorpay and nothing else in this table points at it any more,
+  // so it is recorded here and alerted on rather than lost.
+  orphanedRazorpaySubId String?
+
   currentPeriodStart DateTime?
   currentPeriodEnd   DateTime?
 
