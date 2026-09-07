@@ -15,7 +15,7 @@ Test org ready
   language:   ${org.language}
   ingestKey:  ${org.ingestKey}
 
-Webhook URL: http://localhost:3000/api/webhooks/inbound/${org.ingestKey}
+Webhook URL: ${process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"}/api/webhooks/inbound/${org.ingestKey}
 
 Simulate a lead:
   INGEST_KEY=${org.ingestKey} npx tsx scripts/simulateLead.ts
