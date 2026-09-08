@@ -126,8 +126,25 @@ async function provisionUser(clerkUserId: string): Promise<OrgSession> {
         data: {
           name:        orgName,
           language:    "HINGLISH",
-          // Self-serve 7-day trial. While unexpired, the org has full access
-          // capped at Starter limits — no manual DB seeding, no payment needed.
+          // Every new org starts AGENCY-capable, and that is deliberate.
+          //
+          // Agencies are the market. Their trial has to include the agency
+          // layer or it demonstrates nothing — and type is one of the two gates
+          // on it (the other is the clientOrgs entitlement, which the trial now
+          // grants). Waiting for a payment to flip this meant an agency could
+          // never try the only thing it came for.
+          //
+          // It is safe for a solo business too: with no client rows,
+          // resolveBillingState() returns exactly what a STANDARD org returns,
+          // and cross-org access is gated by the agencyId PARENT LINK, never by
+          // this field alone. A solo owner simply never opens the tab.
+          //
+          // What actually limits anyone is the entitlement. Trial over and
+          // unpaid, clientOrgs falls to 0: no new clients, existing ones still
+          // visible, nothing to revoke by hand.
+          type:        "AGENCY",
+          // Self-serve 7-day trial. While unexpired the org has full access at
+          // Agency-5 limits — no manual DB seeding, no payment needed.
           trialEndsAt: new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000),
           users: {
             create: {

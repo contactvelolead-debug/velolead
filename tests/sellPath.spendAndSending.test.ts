@@ -219,20 +219,34 @@ test("B8: a blocked org's entitlements are zero — spend is impossible even pas
   assert.equal(getEntitlements("nonsense_plan").leadCapPerMonth, 0);
 });
 
-test("B8: a trial org gets Starter entitlements and is NOT billing-blocked", () => {
-  const starter = getEntitlements("starter_monthly");
-  assert.ok(starter.leadCapPerMonth && starter.leadCapPerMonth > 0);
-  assert.equal(starter.clientOrgs, 0, "a trial is not an agency plan");
+test("B8: a trial can demonstrate agency mode, and is NOT billing-blocked", () => {
+  // The trial deliberately carries AGENCY entitlements. The product is sold to
+  // agencies on "give me one client business and watch it for seven days", and
+  // on Starter entitlements clientOrgs is 0 — the Agency tab is an upgrade card
+  // and no client can be added, so the trial cannot show the thing being sold.
+  const u = src("../src/core/billing/usage.ts");
+  const key = /TRIAL_PLAN_KEY = "([a-z0-9_]+)"/.exec(u)?.[1];
+  assert.ok(key, "TRIAL_PLAN_KEY must be a literal plan key");
+
+  const trial = getEntitlements(key!);
+  assert.ok(trial.leadCapPerMonth && trial.leadCapPerMonth > 0, "a trial must have a real lead cap");
+  assert.ok(trial.clientOrgs > 0, "a trial must be able to add at least one client business");
 
   // A live trial grants access with no subscription row at all.
   const future = new Date(Date.now() + 5 * 86_400_000);
   assert.equal(hasAccess(null, future), true, "an unexpired trial is allowed");
   assert.equal(hasAccess(null, new Date(Date.now() - 1000)), false, "an expired one is not");
 
-  // usage.ts resolves a trial org onto exactly this plan key.
-  const u = src("../src/core/billing/usage.ts");
-  assert.match(u, /TRIAL_PLAN_KEY = "starter_monthly"/);
   assert.match(u, /billingBlocked: blocked && !onTrial/, "a live trial is not billing-blocked");
+});
+
+test("B8: an expired trial loses its client slots without anything being revoked by hand", () => {
+  // Nothing runs at expiry — the fallback is simply the org's real plan, which
+  // for an unpaid trial is none. Zero entitlements stop new clients; the rows
+  // already created stay in the database and stay visible.
+  const none = getEntitlements(null);
+  assert.equal(none.clientOrgs, 0, "no plan grants no client slots");
+  assert.equal(none.leadCapPerMonth, 0, "and no paid outreach");
 });
 
 test("B8 [ordering]: over the cap, the lead is KEPT and nothing billable runs", () => {

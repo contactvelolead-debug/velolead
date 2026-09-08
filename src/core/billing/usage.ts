@@ -14,7 +14,18 @@ import type { SubscriptionStatus } from "@prisma/client";
 
 // Entitlements a trial org inherits while its trial is active and it has no paid
 // plan: Starter limits. Keeps trial leads bounded but auto-responded.
-const TRIAL_PLAN_KEY = "starter_monthly";
+// What a free trial is worth. This is an AGENCY tier on purpose.
+//
+// The product is sold to agencies, and the whole offer is "give me one client
+// business and watch it for seven days". On Starter entitlements that trial
+// cannot show the thing being sold: clientOrgs is 0, so the Agency tab is an
+// upgrade card and no client business can be added at all. The trial has to
+// contain the feature the trial exists to demonstrate.
+//
+// It also expires cleanly. When the trial ends the org falls back to its real
+// plan — usually none — so entitlements drop to zero, adding clients stops, and
+// existing client data stays visible. Nothing has to be taken away by hand.
+const TRIAL_PLAN_KEY = "agency5_monthly";
 
 // India has no DST, so a fixed offset is exact — the same constant the nudge,
 // booking and digest layers use.
