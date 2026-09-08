@@ -62,7 +62,7 @@ export default async function DashboardLayout({
     <>
       {/* ── Sticky top bar ───────────────────────────────────────────────── */}
       <nav className="sticky top-0 z-20 bg-white border-b border-border">
-        <div className="max-w-3xl mx-auto px-4 flex h-14 items-center gap-1">
+        <div className="max-w-3xl mx-auto px-4 flex min-h-14 items-center gap-1 py-1.5">
 
           {/* Wordmark */}
           <Link
@@ -74,8 +74,15 @@ export default async function DashboardLayout({
 
           <div className="h-5 w-px bg-border shrink-0" aria-hidden />
 
-          {/* Scrollable nav links */}
-          <div className="flex-1 flex items-center gap-0.5 overflow-x-auto no-scrollbar min-w-0 px-1">
+          {/* Nav links — WRAPPING, not scrolling.
+              These used to sit in an overflow-x-auto strip with the scrollbar
+              hidden. Nine links do not fit in a 768px bar, so Agency, Billing
+              and Settings scrolled out of sight with nothing on screen to say
+              they existed: a customer could not reach Billing at all, which
+              means they could not subscribe. Wrapping costs a slightly taller
+              header on narrow screens and makes every destination reachable,
+              which is the trade worth making for the page that takes money. */}
+          <div className="flex-1 flex flex-wrap items-center gap-0.5 min-w-0 px-1">
             {NAV_LINKS.map(({ href, label }) => {
               const active = pathname === href || pathname.startsWith(href + "/");
               return (
