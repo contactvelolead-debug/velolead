@@ -1,21 +1,21 @@
 export const metadata = { title: "Contact Us — Velolead" };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ⚠️ FILL THESE IN BEFORE GOING LIVE.
-//
 // Razorpay will not activate a live account without a reachable Contact page
-// carrying a real business name, postal address, phone number and email. The
-// DPDP Act also expects a named grievance contact. These are deliberately left
-// as visible placeholders rather than invented values — a made-up address on a
-// payments page is worse than an empty one.
+// carrying a real business name, postal address, phone number and email, and
+// the DPDP Act expects a named grievance contact. Every value below is real —
+// a made-up address on a payments page is worse than an empty one.
+//
+// The two @velolead.in addresses are Namecheap email forwarders onto the
+// owner's inbox, so they are genuinely reachable and not decoration.
 // ─────────────────────────────────────────────────────────────────────────────
 const BUSINESS = {
-  legalName:   "[Registered business name]",   // e.g. "Velolead" / proprietor's trade name
-  address:     "[Registered address, city, state, PIN]",
+  legalName:   "Anurag Jha (sole proprietor, trading as Velolead)",
+  address:     "48, HC Dutta Road, St. Xavier's Institution, Kolkata, West Bengal 700114",
   email:       "support@velolead.in",
-  phone:       "[+91 XXXXX XXXXX]",
+  phone:       "+91 82408 54370",
   hours:       "Monday to Saturday, 10:00 AM – 7:00 PM IST",
-  grievance:   "[Name of grievance officer]",
+  grievance:   "Anurag Jha",
   grievanceEmail: "support@velolead.in",
   gstin:       "",                              // leave "" until GST registration is done
 };
