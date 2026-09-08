@@ -22,6 +22,7 @@
  */
 import type { WhatsAppSendCreds } from "../waCreds";
 import { fetchWithTimeout } from "@/lib/fetchWithTimeout";
+import { logger } from "@/lib/logger";
 import type {
   WhatsAppProvider,
   SendTemplateArgs,
@@ -31,7 +32,7 @@ import type {
 
 const DEFAULT_API_BASE = "https://api.gupshup.io/wa/api/v1";
 
-/** Gupshup template ids are UUIDs; a bare name in that field can only fail. */
+/** Gupshup's documented id format. A name is also accepted; see sendTemplate. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -48,9 +49,9 @@ export interface GupshupProviderConfig {
   /**
    * Maps an abstract template name (what the pipeline passes, e.g. "velolead_lead_reply")
    * to the Gupshup template UUID. Populated by ensureDefaultTemplates() for
-   * partner-provisioned apps and by listAppTemplates() for self-managed ones.
-   * A name with no entry here is REFUSED rather than posted as an id — see
-   * sendTemplate; the one exception is a caller that already passes a UUID.
+   * partner-provisioned apps, and best-effort by listAppTemplates() elsewhere.
+   * OPTIONAL: with no entry, sendTemplate posts the name, which Gupshup also
+   * accepts. The map is an optimisation, not a requirement.
    */
   templateIds?: Record<string, string>;
 }
@@ -139,16 +140,19 @@ export function createGupshupProvider(creds?: WhatsAppSendCreds | null): WhatsAp
       const { apiKey, config, baseUrl } = resolveGupshup(creds);
       const templateId = config.templateIds?.[templateName] ?? templateName;
 
-      // Gupshup's `id` is documented as a UUID. Falling back to the NAME is still
-      // right when the caller already passes a UUID (an owner can paste one into
-      // the templates map), but when it is a bare name the send is guaranteed to
-      // fail — and it used to fail with Gupshup's opaque error, which told the
-      // owner nothing. Name the real cause here so the FAILED event is readable.
+      // Gupshup DOCUMENTS this field as a UUID, but it also accepts the
+      // template's elementName, and that is what a self-managed org actually
+      // sends — verified against a real account whose templateIds map was empty
+      // and whose sends succeeded with a returned messageId.
+      //
+      // So the name is a working fallback, not a broken one. An earlier version
+      // of this refused a non-UUID outright and broke exactly the accounts it
+      // was meant to protect. Log it instead: if Gupshup ever does reject a
+      // name, this line is what explains the failure that follows.
       if (!UUID_RE.test(templateId)) {
-        throw new GupshupError(
-          0,
-          `Gupshup: no template id known for "${templateName}". ` +
-          `Open Settings → WhatsApp and confirm your templates so we can read their ids from your Gupshup app.`,
+        logger.info(
+          { templateName, appName: config.appName },
+          "gupshup: no UUID mapped for this template — sending the name, which Gupshup accepts",
         );
       }
 

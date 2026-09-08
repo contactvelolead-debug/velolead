@@ -80,21 +80,20 @@ test("gupshup.sendTemplate: maps templateName→UUID and hits /template/msg", as
   assert.deepEqual(JSON.parse(body.get("template")!), { id: "c6aecef6-bcb0-4fb1-8100-28c094e3bc6b", params: ["Ravi"] });
 });
 
-test("gupshup.sendTemplate: a NAME with no known id is refused, not posted as an id", async () => {
-  // This used to send the bare name where Gupshup documents a UUID. Gupshup
-  // rejected it, and for a self-managed org — whose templateIds map was always
-  // empty — that meant the very first WhatsApp message never sent, with an
-  // opaque provider error as the only clue.
+test("gupshup.sendTemplate: a name with no mapped UUID is still SENT, not refused", async () => {
+  // Gupshup documents this field as a UUID but accepts the elementName too, and
+  // a self-managed org has no UUID map at all — its sends have been observed
+  // succeeding with a returned messageId. A stricter version of this refused a
+  // non-UUID outright and broke exactly those accounts.
   mockFetch({ ok: true, status: 200, body: { status: "submitted", messageId: "m" } });
 
-  await assert.rejects(
-    () => getProvider(gupshupCreds).sendTemplate({
-      to: "919876543210", templateName: "velolead_follow_up", language: "en", bodyParams: [],
-    }),
-    (err: unknown) =>
-      err instanceof GupshupError && /no template id known for "velolead_follow_up"/.test((err as Error).message),
-  );
-  assert.equal(captured, null); // never spent a provider call on a doomed send
+  const out = await getProvider(gupshupCreds).sendTemplate({
+    to: "919876543210", templateName: "velolead_follow_up", language: "en", bodyParams: [],
+  });
+
+  assert.equal(out.messageId, "m");
+  const body = new URLSearchParams(captured!.init.body);
+  assert.deepEqual(JSON.parse(body.get("template")!), { id: "velolead_follow_up", params: [] });
 });
 
 test("gupshup.sendTemplate: a caller that already passes a UUID still goes straight through", async () => {
