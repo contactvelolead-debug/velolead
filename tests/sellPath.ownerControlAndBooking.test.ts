@@ -79,15 +79,36 @@ test("B4: STOP is recognised in English and Hinglish", () => {
     assert.equal(isStopMessage(t), true, `"${t}" must opt the lead out`);
   }
 
-  // KNOWN GAP, recorded in NOTED_NOT_FIXED.md and deliberately not fixed here:
-  // the spelled-out "do not ..." forms are NOT recognised. The pattern covers
-  // "don't message" / "dont message" but not "do not message". Asserted so the
-  // limit is visible rather than assumed away — flip these when it is fixed.
-  assert.equal(isStopMessage("do not message"), false, "known gap: spelled-out 'do not' is not matched");
-  assert.equal(isStopMessage("do not contact me"), false, "known gap");
+  // Was a KNOWN GAP (NOTED_NOT_FIXED.md #1), now fixed: the pattern covered the
+  // contracted "don't message" but not the spelled-out "do not message", so a
+  // lead who typed it in full kept receiving follow-ups. Both forms, across the
+  // verbs people actually use, must opt the lead out.
+  for (const t of ["do not message", "do not message me", "do not contact me",
+                   "do not call me", "dont contact me", "don't call me",
+                   "please stop", "pls stop sending", "kripya band karo"]) {
+    assert.equal(isStopMessage(t), true, `"${t}" must opt the lead out`);
+  }
+
   // An ordinary message must not be mistaken for a STOP.
   for (const t of ["stopping by tomorrow?", "kal aa raha hoon", "price?"]) {
     assert.equal(isStopMessage(t), false, `"${t}" is not an opt-out`);
+  }
+});
+
+test("B4: 'cancel' and 'block' opt out only as the WHOLE message", () => {
+  // Bare, they are the standard opt-out words and must still work.
+  for (const t of ["cancel", "CANCEL", "block", "block me", "block us", "cancel."]) {
+    assert.equal(isStopMessage(t), true, `"${t}" alone must opt the lead out`);
+  }
+
+  // Inside a sentence they are ordinary sales vocabulary. Matching them as a
+  // prefix suppressed a live lead permanently and told nobody: "block 5" is how
+  // an Indian property buyer describes what they want, and "cancel my
+  // appointment" is a booking action this product itself offers.
+  for (const t of ["cancel my appointment", "cancel the site visit", "cancel kar do visit",
+                   "block 5 mein flat hai", "block C mein 3bhk chahiye",
+                   "blocked my calendar for saturday"]) {
+    assert.equal(isStopMessage(t), false, `"${t}" is a real lead, not an opt-out`);
   }
 });
 

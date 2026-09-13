@@ -1,48 +1,40 @@
 # NOTED, NOT FIXED
 
 Things noticed while doing the launch pass that were **not** on the task list.
-Nothing here was changed. Ordered by what would hurt a customer soonest.
+Ordered by what would hurt a customer soonest. Struck-through entries have since
+been fixed; the note is kept so the reasoning stays findable.
 
 ---
 
-### 1. `STOP` does not recognise the spelled-out "do not …" forms
+### ~~1. `STOP` does not recognise the spelled-out "do not …" forms~~ — FIXED 2026-09-09
 
-`src/core/leads/optOut.ts:16-17`
+`src/core/leads/optOut.ts`. Matching is now split in two: phrases that can only
+mean stop are matched as a prefix (with an optional "please/pls/kripya", and
+across the verbs people actually use — message, contact, call, send, text,
+whatsapp, disturb), while `cancel` and `block` count only as a WHOLE message.
 
-```
-isStopMessage("don't message")   → true
-isStopMessage("dont message")    → true
-isStopMessage("do not message")  → FALSE
-isStopMessage("do not contact me") → FALSE
-```
+That second half was **not** in the original note and is the more dangerous
+direction: as prefixes they matched "cancel my appointment" and "block 5 mein
+flat hai" — a booking action and an Indian property buyer describing what they
+want — and suppressed both leads permanently, with nothing shown to the owner.
 
-The pattern has `do ?n'?t message`, which covers the contracted forms only. A
-lead who types "do not message me" is not opted out, and the next follow-up goes
-to someone who asked us to stop. That is the exact outcome the opt-out list
-exists to prevent, and blocks are what degrade a WhatsApp number's quality
-rating.
-
-Not fixed because it is not on the task list. The limit is now **asserted** in
-`tests/sellPath.ownerControlAndBooking.test.ts` ("B4: STOP is recognised…") so it
-is visible rather than assumed; flip those two assertions when it is fixed.
+Assertions flipped and extended in `tests/sellPath.ownerControlAndBooking.test.ts`
+("B4: STOP is recognised…" and a new "B4: 'cancel' and 'block' opt out only as
+the WHOLE message").
 
 ---
 
-### 2. The website widget still shows "Thank you!" for a lead it dropped
+### ~~2. The website widget still shows "Thank you!" for a lead it dropped~~ — FIXED 2026-09-09
 
-`src/app/api/widget/[ingestKey]/route.ts:76-78`
+`src/app/api/widget/[ingestKey]/route.ts`. The submit handler branches on
+`r.ok` instead of on the promise resolving. A 401, 422, 429 or 500 now shows an
+error (429 gets its own "wait a moment" copy), keeps what the visitor typed on
+screen, and re-enables the button so they can send again. Only a 2xx clears the
+form.
 
-```js
-}).then(function(r){return r.json()}).then(function(){
-  msg.textContent="Thank you! We'll be in touch shortly.";
-```
-
-`.catch` only fires on a network error. A 401 (rotated ingest key), 422, 429 or
-500 all return JSON, parse cleanly, and take the **success** branch. The end
-customer is told they will be contacted, the form resets, and the lead is gone.
-
-This was raised in the first audit and is still open. One line: check `r.ok`
-before the success branch.
+Locked in by "the widget never claims success on a non-2xx" in
+`tests/widgetKey.test.ts`, which reads the served script and asserts the
+thank-you sits inside the `r.ok` branch.
 
 ---
 

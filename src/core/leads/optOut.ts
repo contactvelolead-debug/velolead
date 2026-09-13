@@ -12,13 +12,37 @@
 import { db } from "@/db/prisma";
 import { logger } from "@/lib/logger";
 
-// "Stop messaging me" keywords — English + common Hinglish, matched at the start.
-const STOP_RE =
-  /^\s*(stop|unsubscribe|unsub|cancel|opt[\s-]?out|block|remove me|do ?n'?t message|band ?(karo|kro|kar do)|mat ?(bhejo|bhejna|karo))\b/i;
+// ── What counts as "stop" ──────────────────────────────────────────────────
+// Two lists, because two different mistakes are possible and they are not
+// symmetrical:
+//
+//   MISSING an opt-out  → we keep messaging someone who asked us to stop. They
+//                         tap Report, and a sustained report rate degrades the
+//                         org's WhatsApp quality rating — the number is their
+//                         real business line, so this is the expensive mistake.
+//   FALSE opt-out       → a genuine buyer is silently suppressed forever. The
+//                         owner never learns why the lead went quiet.
+//
+// So phrases that can only mean "stop" are matched as a PREFIX (anything after
+// them is elaboration), while bare words that are ordinary vocabulary in a sales
+// conversation only count when they are the WHOLE message.
+//
+// English + common Hinglish. An optional "please/pls/plz/kripya" is allowed in
+// front, because that is how most people actually phrase it.
+const STOP_PREFIX_RE =
+  /^\s*(?:(?:please|pls|plz|kripya)\s+)?(?:stop|unsubscribe|unsub|opt[\s-]?out|remove\s+me|do(?:n'?t|\s+not)\s+(?:message|msg|contact|call|send|text|whatsapp|disturb|ping)|band\s?(?:karo|kro|kar\s?do)|mat\s?(?:bhejo|bhejna|bhejiye|karo|kro))\b/i;
+
+// "cancel" and "block" are NOT prefixes. In this product's own conversations
+// "cancel my appointment" is a booking action and "block 5 mein flat hai" is a
+// real-estate buyer describing what they want — matching either as a prefix
+// suppresses a live lead for good. As a whole message they are the standard
+// opt-out words, so they are honoured there.
+const STOP_EXACT_RE = /^\s*(?:cancel|block(?:\s+(?:me|us))?)\s*[.!]*\s*$/i;
 
 /** True when the lead's message is a request to stop being contacted. */
 export function isStopMessage(text: string): boolean {
-  return STOP_RE.test(text.trim());
+  const t = text.trim();
+  return STOP_PREFIX_RE.test(t) || STOP_EXACT_RE.test(t);
 }
 
 /** True when this org has suppressed this phone (the lead asked to stop). */
