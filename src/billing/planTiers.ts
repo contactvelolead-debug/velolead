@@ -84,13 +84,28 @@ export const INDIVIDUAL_TIERS: Tier[] = [
 
 /**
  * Agency pricing is graduated on CLIENT BUSINESSES — the unit an agency actually
- * buys. The per-business rate falls as they grow (₹2,800 → ₹2,400 → ₹2,000 →
- * ₹1,700), so adding a client is always cheaper than the last one and never
- * triggers a renegotiation.
+ * buys. The per-business rate falls as they grow (₹2,833 → ₹2,800 → ₹2,600 →
+ * ₹2,533 → ₹2,320 → ₹2,150), so adding a client is always cheaper than the last
+ * one and never triggers a renegotiation.
  *
  * Tiers sit close enough together that an agency with 8 businesses buys the
  * 10-slot plan instead of paying for 15. Fixed far-apart tiers are what leave an
  * agency with 8 clients, or 30, without a sensible option.
+ *
+ * ── Why the ladder starts at THREE clients, not one ───────────────────────
+ * ₹13,999 is a large first cheque for an agency that has not seen the product
+ * work, and there was no rung below it — so the honest entry point had to come
+ * down. But a ONE-client agency tier cannot exist at a sane price: the agency
+ * per-business lead cap is ~2.5x the individual one, so a 1-client plan priced
+ * near ₹3,000 would beat Growth (₹3,499 for 300 leads) on leads-per-rupee and
+ * every single-business customer would buy it instead. At three clients that
+ * arbitrage closes, because using the slots needs three separate WhatsApp
+ * numbers and three separate Meta onboardings — something one business cannot
+ * manufacture for itself.
+ *
+ * Agency 3 holds the margin floor below: 1,500 leads at the ₹2.00 extreme costs
+ * ₹3,000 against ₹8,499 of revenue, so ~65% gross — the same band as every tier
+ * above it.
  *
  * ── Why the agency caps are ~2.5x the individual ones, per business ──────────
  * These sold ~200 leads per client business per month. We sell to LEAD-GEN
@@ -110,6 +125,7 @@ export const INDIVIDUAL_TIERS: Tier[] = [
  * punishes exactly the growth we want to fund. Client slots do the monetising.
  */
 export const AGENCY_TIERS: Tier[] = [
+  { slug: "agency3",  name: "Agency 3",  monthly:  8499, leadCap:  1500, seats:  9, clients: 3,  features: [] },
   { slug: "agency5",  name: "Agency 5",  monthly: 13999, leadCap:  2500, seats: 15, clients: 5,  features: [] },
   { slug: "agency10", name: "Agency 10", monthly: 25999, leadCap:  5000, seats: 25, clients: 10, features: [] },
   { slug: "agency15", name: "Agency 15", monthly: 37999, leadCap:  7000, seats: 35, clients: 15, features: [] },

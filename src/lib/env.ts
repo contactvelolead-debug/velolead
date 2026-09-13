@@ -88,6 +88,8 @@ const schema = z.object({
   RAZORPAY_PLAN_SCALE_YEARLY:    z.string().default(""),
   // Agency tier. While these are unset the billing UI shows "contact sales" and
   // agency mode is provisioned by hand; set them and it becomes fully self-serve.
+  RAZORPAY_PLAN_AGENCY3_MONTHLY:  z.string().default(""),
+  RAZORPAY_PLAN_AGENCY3_YEARLY:   z.string().default(""),
   RAZORPAY_PLAN_AGENCY5_MONTHLY:  z.string().default(""),
   RAZORPAY_PLAN_AGENCY5_YEARLY:   z.string().default(""),
   RAZORPAY_PLAN_AGENCY10_MONTHLY: z.string().default(""),

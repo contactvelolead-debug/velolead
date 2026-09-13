@@ -243,7 +243,11 @@ test("the agency ladder never gets cheaper as you add a business", () => {
 });
 
 test("agencyPlanFor picks the smallest tier that fits — 8 businesses buys the 10", () => {
-  assert.equal(agencyPlanFor(1)?.entitlements.clientOrgs, 5);
+  // An agency with one or two businesses is now offered the 3-slot plan, not the
+  // 5. That is the point of the Agency 3 rung: ₹13,999 was the only way in, and
+  // it is a large cheque for an agency that has not yet seen the product work.
+  assert.equal(agencyPlanFor(1)?.entitlements.clientOrgs, 3);
+  assert.equal(agencyPlanFor(3)?.entitlements.clientOrgs, 3);
   assert.equal(agencyPlanFor(5)?.entitlements.clientOrgs, 5);
   assert.equal(agencyPlanFor(8)?.entitlements.clientOrgs, 10);
   assert.equal(agencyPlanFor(30)?.entitlements.clientOrgs, 40);
