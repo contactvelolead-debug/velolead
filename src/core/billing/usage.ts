@@ -27,6 +27,40 @@ import type { SubscriptionStatus } from "@prisma/client";
 // existing client data stays visible. Nothing has to be taken away by hand.
 const TRIAL_PLAN_KEY = "agency5_monthly";
 
+/**
+ * The billing facts every meter needs. Structural on purpose so a caller can
+ * pass a BillingState without this module importing its type.
+ */
+interface TrialResolvable {
+  status:  SubscriptionStatus | null;
+  planKey: string | null;
+  allowed: boolean;
+}
+
+/** No active paid plan, but still inside the free trial window. */
+function isOnTrial(billing: TrialResolvable): boolean {
+  return isOutreachBlocked(billing.status) && billing.allowed;
+}
+
+/**
+ * Entitlements for an org, with the TRIAL substitution applied.
+ *
+ * EVERY meter must resolve limits through here, never through
+ * getEntitlements(billing.planKey) directly. A trial org has no Subscription
+ * row, so its planKey is null and getEntitlements falls through to
+ * DEFAULT_ENTITLEMENTS — seats 1, clientOrgs 0. That is how the trial lost the
+ * exact feature it exists to demonstrate: the lead meter applied the
+ * substitution and the client-slot meter did not, so an agency on trial got a
+ * 2,500-lead allowance and could not add a single client business. The Agency
+ * tab showed an upgrade card for the whole seven days.
+ *
+ * One resolver, used by all three meters, is what stops that drifting apart
+ * again.
+ */
+function entitlementsFor(billing: TrialResolvable) {
+  return getEntitlements(isOnTrial(billing) ? TRIAL_PLAN_KEY : billing.planKey);
+}
+
 // India has no DST, so a fixed offset is exact — the same constant the nudge,
 // booking and digest layers use.
 const IST_OFFSET_MS = 5.5 * 3_600_000;
@@ -67,9 +101,9 @@ export async function getLeadUsage(orgId: string): Promise<LeadUsage> {
   // auto-response — just bounded. `allowed` is true here only via the trial branch
   // (status is not ACTIVE), so blocked && allowed ⇒ the trial is live.
   const blocked = isOutreachBlocked(billing.status);
-  const onTrial = blocked && billing.allowed;
+  const onTrial = isOnTrial(billing);
 
-  const { leadCapPerMonth } = getEntitlements(onTrial ? TRIAL_PLAN_KEY : billing.planKey);
+  const { leadCapPerMonth } = entitlementsFor(billing);
 
   // Pooled count: one shared allowance across the agency and every client it
   // manages, so a lead is capped by what the AGENCY bought — not by a client
@@ -105,7 +139,7 @@ export async function getSeatUsage(orgId: string): Promise<SeatUsage> {
   // its own — and a client org can hold users without needing its own seats.
   // A STANDARD org's scope is just itself, so nothing changes for solo customers.
   const billing = await resolveBillingState(orgId);
-  const { seats } = getEntitlements(billing.planKey);
+  const { seats } = entitlementsFor(billing);
 
   const [members, pending] = await Promise.all([
     db.user.count({ where: { orgId: { in: billing.scopeOrgIds } } }),
@@ -135,7 +169,7 @@ export interface ClientUsage {
  */
 export async function getClientUsage(orgId: string): Promise<ClientUsage> {
   const billing = await resolveBillingState(orgId);
-  const { clientOrgs } = getEntitlements(billing.planKey);
+  const { clientOrgs } = entitlementsFor(billing);
 
   // scopeOrgIds is [billingOrg, ...its clients] — the clients are everything else.
   const used = Math.max(billing.scopeOrgIds.length - 1, 0);

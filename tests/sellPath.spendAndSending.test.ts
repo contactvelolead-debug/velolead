@@ -240,6 +240,45 @@ test("B8: a trial can demonstrate agency mode, and is NOT billing-blocked", () =
   assert.match(u, /billingBlocked: blocked && !onTrial/, "a live trial is not billing-blocked");
 });
 
+test("B8: EVERY meter applies the trial substitution, not just the lead cap", () => {
+  // The test above proves TRIAL_PLAN_KEY names an agency plan. It never proved
+  // that the meters READ it — and two of the three did not. getLeadUsage applied
+  // the substitution; getSeatUsage and getClientUsage resolved
+  // getEntitlements(billing.planKey) directly, and a trial org has no
+  // Subscription row, so planKey was null and they fell through to
+  // DEFAULT_ENTITLEMENTS: 1 seat, 0 client slots.
+  //
+  // An agency on trial therefore got a 2,500-lead allowance and could not add a
+  // single client business — the Agency tab was an upgrade card for all seven
+  // days, which is the exact failure the trial plan key exists to prevent.
+  const u = src("../src/core/billing/usage.ts");
+
+  assert.ok(
+    /function entitlementsFor\(/.test(u),
+    "one resolver must own the trial substitution",
+  );
+
+  // Comments stripped first: that file documents this defect by name, so a naive
+  // search for the bad call finds the prose explaining it and never the code.
+  const code = u
+    .split("\n")
+    .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
+    .join("\n");
+
+  // Reading the plan key directly is how the two drifted apart. No meter may.
+  assert.ok(
+    !code.includes("getEntitlements(billing.planKey)"),
+    "a meter reading billing.planKey directly silently loses the trial's entitlements",
+  );
+
+  for (const meter of ["leadCapPerMonth", "seats", "clientOrgs"]) {
+    assert.ok(
+      code.includes(`const { ${meter} } = entitlementsFor(billing);`),
+      `${meter} must resolve through entitlementsFor, or a trial org gets no allowance`,
+    );
+  }
+});
+
 test("B8: an expired trial loses its client slots without anything being revoked by hand", () => {
   // Nothing runs at expiry — the fallback is simply the org's real plan, which
   // for an unpaid trial is none. Zero entitlements stop new clients; the rows
