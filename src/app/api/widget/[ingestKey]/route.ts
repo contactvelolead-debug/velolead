@@ -56,6 +56,15 @@ export async function GET(
 
   // The script is intentionally terse to keep the payload small.
   // Human-readable version is in src/sources/website/websiteFormSource.ts.
+  //
+  // The submit handler branches on r.ok, NOT on the promise resolving. A 401
+  // (rotated ingest key), a 422, a 429 or a 500 all come back with a JSON body
+  // and resolve cleanly, so a .then() that assumes success tells the visitor
+  // "we'll be in touch", resets the form, and the enquiry is gone with nobody
+  // aware it existed — the visitor thinks it sent, the business never sees it.
+  // That is a dropped lead, which is the one thing this product does not do.
+  // Only a 2xx clears the form; anything else leaves what they typed on screen
+  // and the button live so they can send again.
   const js = `(function(){
 var K=${JSON.stringify(ingestKey)},B=${JSON.stringify(base)},A="velolead",S="style";
 var mounts=document.querySelectorAll("[data-"+A+"-form]");
@@ -73,13 +82,19 @@ mounts.forEach(function(m){
       method:"POST",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({name:d.get("name"),phone:d.get("phone"),email:d.get("email"),message:d.get("message")})
-    }).then(function(r){return r.json()}).then(function(){
-      msg.className="vlf-msg vlf-ok";msg.style.display="block";
-      msg.textContent="Thank you! We'll be in touch shortly.";
-      e.target.reset();btn.style.display="none";
+    }).then(function(r){
+      if(r.ok){
+        msg.className="vlf-msg vlf-ok";msg.style.display="block";
+        msg.textContent="Thank you! We'll be in touch shortly.";
+        e.target.reset();btn.style.display="none";
+        return;
+      }
+      msg.className="vlf-msg vlf-err";msg.style.display="block";
+      msg.textContent=r.status===429?"Too many enquiries just now. Please wait a moment and send again.":"Sorry, that did not go through. Please try again.";
+      btn.disabled=false;btn.textContent="Send Enquiry";
     }).catch(function(){
       msg.className="vlf-msg vlf-err";msg.style.display="block";
-      msg.textContent="Something went wrong. Please try again.";
+      msg.textContent="Network error. Please check your connection and try again.";
       btn.disabled=false;btn.textContent="Send Enquiry";
     });
   };

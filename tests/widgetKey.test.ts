@@ -48,3 +48,34 @@ test("the widget route actually calls the guard", async () => {
     "the route must not carry its own copy of the uuid regex",
   );
 });
+
+test("the widget never claims success on a non-2xx", async () => {
+  // A 401 (rotated ingest key), 422, 429 or 500 all return a JSON body and the
+  // fetch promise resolves. Branching on the promise instead of the status told
+  // the visitor "we'll be in touch", reset the form, and dropped the enquiry —
+  // the one failure this product is built not to have.
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(
+    new URL("../src/app/api/widget/[ingestKey]/route.ts", import.meta.url),
+    "utf8",
+  );
+
+  assert.ok(/if\(r\.ok\)\{/.test(src), "the submit handler must branch on r.ok");
+  assert.ok(
+    !/\.then\(function\(r\)\{return r\.json\(\)\}\)\.then\(function\(\)\{/.test(src),
+    "the success branch must not be reached by a bare .then() chain",
+  );
+
+  // The success copy must sit INSIDE the r.ok branch, ahead of its return.
+  const okBranch = src.slice(src.indexOf("if(r.ok){"), src.indexOf("}).catch("));
+  assert.ok(
+    okBranch.indexOf("Thank you!") !== -1 && okBranch.indexOf("Thank you!") < okBranch.indexOf("return;"),
+    "the thank-you must only be shown on a 2xx",
+  );
+
+  // A failed submit has to leave the visitor able to retry.
+  assert.ok(
+    /btn\.disabled=false;btn\.textContent="Send Enquiry";/.test(src),
+    "a failed submit must re-enable the button so the enquiry can be sent again",
+  );
+});
