@@ -6,17 +6,18 @@ export const metadata = { title: "Contact Us — Velolead" };
 // DPDP Act expects a named grievance contact. Every value below is real — a
 // made-up detail on a payments page is worse than an empty one.
 //
-// The address is deliberately CITY-LEVEL. This is a sole proprietor's business,
-// so the full street address is a private home address, and this page is public.
-// The full address is held by Razorpay through KYC, where it is verified against
-// Aadhaar; it does not need to be published to the world to be on record.
+// The address is deliberately ROAD-LEVEL: a real physical address (payment
+// gateways reject a PO Box or a bare city), without the flat or building number.
+// This is a sole proprietor's business, so the full address is a private home,
+// and this page is public. The complete address is held by Razorpay through KYC
+// and goes on invoices sent privately to paying customers.
 //
 // The two @velolead.in addresses are Namecheap email forwarders onto the
 // owner's inbox, so they are genuinely reachable and not decoration.
 // ─────────────────────────────────────────────────────────────────────────────
 const BUSINESS = {
   legalName:   "Anurag Jha (sole proprietor, trading as Velolead)",
-  address:     "Kolkata, West Bengal, India",
+  address:     "48, HC Dutta Road, Sodepur, Kolkata, West Bengal, India",
   email:       "support@velolead.in",
   phone:       "+91 82408 54370",
   hours:       "Monday to Saturday, 10:00 AM – 7:00 PM IST",
