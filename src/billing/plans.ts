@@ -112,6 +112,24 @@ export function isAgencyPlan(planKey: string | null | undefined): boolean {
   return getEntitlements(planKey).clientOrgs > 0;
 }
 
+/**
+ * How many billing cycles to request when creating a Razorpay subscription.
+ *
+ * Razorpay has no open-ended subscription: total_count must be at least 1, and a
+ * subscription can run at most 100 years. Checkout used to send 0, commented
+ * "recurring until cancelled" — Razorpay rejects that ("The total count must be at
+ * least 1"), so subscriptions.create failed and no customer could ever pay.
+ *
+ * Ten years is effectively "until cancelled" for this product while staying far
+ * inside the limit, and it is the same commitment on either cycle. It is a ceiling,
+ * not a term: a customer can still cancel at any time.
+ */
+export const SUBSCRIPTION_YEARS = 10;
+
+export function subscriptionTotalCount(cycle: BillingCycle): number {
+  return cycle === "yearly" ? SUBSCRIPTION_YEARS : SUBSCRIPTION_YEARS * 12;
+}
+
 export function getPlan(key: string): PlanDef | null {
   return PLAN_CATALOG[key as PlanKey] ?? null;
 }

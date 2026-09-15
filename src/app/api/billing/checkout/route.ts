@@ -14,7 +14,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/auth/currentUser";
-import { getPlan, type PlanKey } from "@/billing/plans";
+import { getPlan, subscriptionTotalCount, type PlanKey } from "@/billing/plans";
 import { getRazorpay, isRazorpayConfigured } from "@/lib/razorpay";
 import { resolveBillingState } from "@/core/billing/billingScope";
 import { startPlanCheckout } from "@/core/billing/planCheckout";
@@ -122,7 +122,9 @@ export async function POST(req: NextRequest) {
             plan_id:         planId,
             customer_notify: 1,
             quantity:        1,
-            total_count:     0, // 0 = recurring until cancelled
+            // Razorpay rejects 0 and has no open-ended subscription: it must be
+            // bounded, up to 100 years. See subscriptionTotalCount.
+            total_count:     subscriptionTotalCount(plan.cycle),
             // notes is read back by the webhook from Razorpay's servers, never
             // from a future client request.
             notes: { orgId: oid, planKey },
