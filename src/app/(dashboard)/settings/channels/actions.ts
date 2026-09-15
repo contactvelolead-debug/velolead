@@ -154,6 +154,8 @@ export async function connectWhatsApp(input: unknown, targetOrgId?: string): Pro
   let phoneNumberId: string;
   // Nullable Json column: DbNull clears it, an object sets it.
   let providerConfig: Prisma.NullableJsonNullValueInput | Prisma.InputJsonValue;
+  // Every key inbound traffic will recognise this connection by.
+  const identityKeys: string[] = [];
 
   if (d.provider === "gupshup") {
     const appName      = d.gupshupAppName?.trim();
@@ -164,6 +166,7 @@ export async function connectWhatsApp(input: unknown, targetOrgId?: string): Pro
     // The app name is unique within Gupshup and is exactly what their inbound
     // webhook sends as `app`, so it is the natural tenant key for this org.
     phoneNumberId = appName;
+    identityKeys.push(appName, sourceNumber);
     providerConfig = {
       appName,
       sourceNumber,
@@ -177,7 +180,33 @@ export async function connectWhatsApp(input: unknown, targetOrgId?: string): Pro
     const metaId = d.phoneNumberId?.trim();
     if (!metaId) return { error: "Phone Number ID is required." };
     phoneNumberId  = metaId;
+    identityKeys.push(metaId);
     providerConfig = Prisma.DbNull; // clear any stale BSP config on provider switch
+  }
+
+  // ── One number / one Gupshup app per business ────────────────────────────
+  // Inbound traffic finds its business by these keys, and a key shared by two
+  // orgs makes that lookup ambiguous — which FAILS CLOSED, so replies silently stop
+  // for BOTH businesses. An agency connecting twenty clients will make this
+  // mistake eventually; refuse it here, loudly, instead of breaking two customers.
+  // The error names no other business.
+  const clash = await db.whatsAppAccount.findFirst({
+    where: {
+      orgId: { not: orgId },
+      OR: identityKeys.flatMap((k) => [
+        { phoneNumberId: k },
+        { providerConfig: { path: ["appName"], equals: k } },
+        { providerConfig: { path: ["sourceNumber"], equals: k } },
+      ]),
+    },
+    select: { id: true },
+  });
+  if (clash) {
+    return {
+      error:
+        "This WhatsApp number or Gupshup app is already connected to another business in Velolead. " +
+        "Disconnect it there first — one number can only serve one business.",
+    };
   }
 
   // Token handling: encrypt a freshly-entered token; on an update with the field

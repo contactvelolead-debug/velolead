@@ -2,7 +2,8 @@
  * POST — inbound WhatsApp messages from Gupshup, scoped to ONE org by ingestKey.
  *
  * Configure in Gupshup → your WhatsApp app → Webhooks → Callback URL:
- *   https://<app>/api/webhooks/gupshup/<that org's ingestKey>
+ *   https://<app>/api/webhooks/gupshup/<that org's ingestKey>?t=<signed token>
+ *   (copy it from Settings → Channels — never assemble it by hand)
  *
  * ── Why this exists alongside /api/webhooks/gupshup ──────────────────────────
  * The original route authenticates with env.INBOUND_REPLY_SECRET — ONE secret for
@@ -30,6 +31,7 @@ import { resolveOrgByBusinessNumberKey } from "@/core/org/resolveOrg";
 import { db } from "@/db/prisma";
 import { rateLimit, clientIp } from "@/lib/rateLimit";
 import { logger } from "@/lib/logger";
+import { verifyGupshupCallbackToken } from "@/lib/gupshupCallbackAuth";
 
 // Per-key cap. Each accepted reply costs a Claude call, and Gupshup delivers one
 // event per request (no batching), so this can be tight.
@@ -72,10 +74,21 @@ export async function POST(
     );
   }
 
-  // 2. The ingestKey IS the credential. An unknown key is rejected outright.
+  // 2. The ingestKey alone is NOT a credential. It is public: every customer's
+  //    website widget embeds it. With only the key, a forged message "from" the
+  //    owner's number would run as an owner command — marking leads won/lost, or
+  //    relaying text to that business's leads from its own WhatsApp number. The
+  //    callback URL therefore also carries a per-org signed token that is shown
+  //    only on the business's own settings page. Checked before any database read.
+  if (!verifyGupshupCallbackToken(params.ingestKey, req.nextUrl.searchParams.get("t"))) {
+    logger.warn({ ip: clientIp(req) }, "Gupshup webhook: missing/invalid callback token — rejected");
+    return NextResponse.json({ error: "Invalid callback URL" }, { status: 401 });
+  }
+
+  // 3. The ingest key names the org. An unknown key is rejected outright.
   const org = await db.organization.findUnique({
     where:  { ingestKey: params.ingestKey },
-    select: { id: true },
+    select: { id: true, whatsappAccount: { select: { phoneNumberId: true } } },
   });
   if (!org) {
     logger.warn({ ip: clientIp(req) }, "Gupshup webhook: unknown ingest key — rejected");
@@ -101,16 +114,16 @@ export async function POST(
     return NextResponse.json({ received: true });
   }
 
-  // 3. The app name must resolve to the SAME org as the ingestKey. A mismatch
+  // 4. The app name must resolve to the SAME org as the ingestKey. A mismatch
   //    means someone is using their own URL to post another tenant's traffic —
   //    drop it rather than guess which one is right.
   // `app` is optional in Gupshup's payload, and an ABSENT field is not a mismatch.
   // Treating it as one meant that if Gupshup ever stopped sending it, every
   // inbound message was acked with a 200 and thrown away — the customer would
-  // simply stop getting replies, with nothing to see. The ingestKey in the URL is
-  // itself a per-org, unguessable credential, so it alone identifies the tenant;
-  // the app-name check is defence in depth ON TOP of it. Keep the check when the
-  // field is there, log loudly when it is not.
+  // simply stop getting replies, with nothing to see. The signed callback URL
+  // (key + token) identifies the tenant; the app-name check is defence in depth ON
+  // TOP of it. Keep the check when the field is there, log loudly when it is not —
+  // and fall back to THIS org's own key below, never to no key at all.
   if (!app) {
     logger.error(
       { orgId: org.id },
@@ -127,8 +140,17 @@ export async function POST(
     return NextResponse.json({ received: true }); // ack; never reveal which side mismatched
   }
 
+  // With no app name, use THIS org's own registered key. Passing nothing would
+  // leave the handler with no tenant — and an owner command with no tenant must
+  // never be resolved by searching every org.
+  const businessNumberKey = app ?? org.whatsappAccount?.phoneNumberId;
+  if (!businessNumberKey) {
+    logger.error({ orgId: org.id }, "Gupshup webhook: no app name and no WhatsApp account on this org — dropped");
+    return NextResponse.json({ received: true });
+  }
+
   await handleInboundMessage({
-    businessNumberKey: app,             // matches WhatsAppAccount.providerConfig.appName
+    businessNumberKey,                  // app name, or this org's own key when absent
     fromPhone:         payload.source,  // sender's (lead's) WhatsApp number, E.164
     text,
     providerMessageId: payload.id,

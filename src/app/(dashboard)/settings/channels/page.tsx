@@ -1,7 +1,7 @@
 import { requireOrg } from "@/auth/requireOrg";
 import { db } from "@/db/prisma";
 import { env } from "@/lib/env";
-import { isGupshupOnboardingConfigured } from "@/messaging/whatsapp/providers/gupshupOnboarding";
+import { inboundCallbackUrl as buildInboundCallbackUrl, isGupshupOnboardingConfigured } from "@/messaging/whatsapp/providers/gupshupOnboarding";
 import { PageHeader, Card, Badge, FormField, Input } from "@/components/ui";
 import { TestChannel } from "./TestChannel";
 import { WhatsAppConnect, type WaStatus } from "./WhatsAppConnect";
@@ -29,9 +29,8 @@ export default async function ChannelsPage() {
     where:  { id: orgId },
     select: { ingestKey: true },
   });
-  const inboundCallbackUrl = org
-    ? `${env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "")}/api/webhooks/gupshup/${org.ingestKey}`
-    : "";
+  // Built by the one shared helper so the signed token can never be left off.
+  const inboundCallbackUrl = org ? buildInboundCallbackUrl(org.ingestKey) : "";
 
   // Per-org WhatsApp account (org-scoped). NEVER select the encrypted token — only
   // non-secret fields are sent to the client for status display.

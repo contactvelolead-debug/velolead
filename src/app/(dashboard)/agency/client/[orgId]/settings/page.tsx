@@ -17,7 +17,7 @@
 import { requireAgencyAccess } from "@/auth/requireAgencyAccess";
 import { getCurrentUser } from "@/auth/currentUser";
 import { db } from "@/db/prisma";
-import { isGupshupOnboardingConfigured } from "@/messaging/whatsapp/providers/gupshupOnboarding";
+import { inboundCallbackUrl as buildInboundCallbackUrl, isGupshupOnboardingConfigured } from "@/messaging/whatsapp/providers/gupshupOnboarding";
 import { updateOrgSettings } from "@/app/(dashboard)/settings/org/actions";
 import { WhatsAppConnect, type WaStatus } from "@/app/(dashboard)/settings/channels/WhatsAppConnect";
 import { TestChannel } from "@/app/(dashboard)/settings/channels/TestChannel";
@@ -159,8 +159,8 @@ export default async function ClientSettingsPage({
   // The CLIENT's own Gupshup callback URL. Without passing this through, the
   // finish-setup checklist on an agency-managed client has nothing to copy and
   // the agency silently skips the one step whose absence loses every reply.
-  const clientCallbackUrl =
-    `${env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "")}/api/webhooks/gupshup/${org.ingestKey}`;
+  // Built by the one shared helper so the signed token can never be left off.
+  const clientCallbackUrl = buildInboundCallbackUrl(org.ingestKey);
   const justSaved  = searchParams?.saved === "1";
 
   return (

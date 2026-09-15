@@ -114,7 +114,7 @@ test("B6: a client's inbound webhook URL carries that client's own ingest key", 
   const clientUrl = inboundCallbackUrl("client-key-uuid");
   const agencyUrl = inboundCallbackUrl("agency-key-uuid");
 
-  assert.match(clientUrl, /\/api\/webhooks\/gupshup\/client-key-uuid$/);
+  assert.match(clientUrl, /\/api\/webhooks\/gupshup\/client-key-uuid\?t=[0-9a-f]*$/);
   assert.notEqual(clientUrl, agencyUrl, "two orgs must never share a callback URL");
   assert.equal(
     clientUrl.includes("agency-key-uuid"), false,
@@ -129,7 +129,9 @@ test("B6: the client settings page renders the CLIENT's key, resolved server-sid
   // row's key is what builds the callback URL shown on screen.
   assert.match(s, /where:\s*\{ id: clientOrg\.id \}[\s\S]{0,200}?ingestKey: true/,
     "the ingest key is read for the verified client org");
-  assert.match(s, /api\/webhooks\/gupshup\/\$\{org\.ingestKey\}/,
+  // Built through the shared helper (which adds the signed token) from the same
+  // verified row's key — never assembled by hand, never from the agency's key.
+  assert.match(s, /buildInboundCallbackUrl\(org\.ingestKey\)/,
     "the Gupshup callback URL shown is built from the CLIENT's key");
   assert.match(s, /api\/webhooks\/inbound\/\$\{org\.ingestKey\}/,
     "the website-form URL shown is built from the CLIENT's key");

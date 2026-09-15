@@ -13,7 +13,7 @@ export function RotateKeyButton(
   const [isPending, startTransition] = useTransition();
 
   function handleRotate() {
-    if (!confirm("Rotating the ingest key will break any existing webhooks pointing at the old key. Continue?")) return;
+    if (!confirm("Rotating this key immediately breaks everything that uses it: the website form, the Google Ads webhook, the Email-to-Lead address and the WhatsApp (Gupshup) callback URL. Each one must be updated with the new value, or leads and WhatsApp replies stop arriving. Continue?")) return;
     setError(null);
     startTransition(async () => {
       const result = await rotateIngestKey(targetOrgId);

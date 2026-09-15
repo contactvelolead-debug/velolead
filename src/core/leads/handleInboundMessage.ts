@@ -230,6 +230,13 @@ async function resolveOwnerOrgId(
 ): Promise<string | null> {
   if (!senderNormalized) return null;
 
+  // No tenant ⇒ we do not know which business this message was sent to. Matching
+  // the sender against owner numbers across EVERY org would let a forged inbound
+  // run owner commands in another customer's account, so production fails closed
+  // exactly like the lead-reply path; the cross-org guess survives only behind the
+  // dev-only flag. The message then falls through to the lead path, which drops it.
+  if (!tenantOrgId && !env.ALLOW_CROSS_ORG_INBOUND_FALLBACK) return null;
+
   const orgs       = await findOrgsByOwnerNumber(senderNormalized);
   const candidates = tenantOrgId ? orgs.filter((o) => o.id === tenantOrgId) : orgs;
 

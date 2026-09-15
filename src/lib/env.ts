@@ -131,11 +131,12 @@ const schema = z.object({
     z.coerce.number().int().min(1).default(15),
   ),
 
-  // ── Inbound reply webhooks (SMS / email) ─────────────────────────────────
-  // MSG91 and Resend inbound deliveries carry no provider signature we can verify
-  // against an app secret, so we gate them on a shared secret WE choose and embed
-  // in the webhook URL (query token) or a custom header. Without it these
-  // endpoints reject every request (fail closed). Generate:
+  // ── Inbound webhook secret ───────────────────────────────────────────────
+  // Two jobs. (1) Inbound email deliveries carry no provider signature, so they are
+  // gated on this shared secret in the URL or a header. (2) It signs every org's
+  // Gupshup callback URL (src/lib/gupshupCallbackAuth.ts). Without it those
+  // endpoints reject every request (fail closed). Do NOT rotate it once live:
+  // every connected Gupshup app's callback URL would stop working. Generate:
   //   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
   INBOUND_REPLY_SECRET: z.string().default(""),
 

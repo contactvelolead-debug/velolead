@@ -127,7 +127,17 @@ export async function findLeadByEmailAcrossOrgs(
     take: 10,
   });
 
-  return pickDisambiguated(matches, email, "email");
+  // Email replies FAIL CLOSED across tenants. Unlike the phone variant (dev-only),
+  // this runs in production, and one person who emailed two businesses must not
+  // have a reply delivered into whichever customer contacted them last.
+  if (new Set(matches.map((m) => m.orgId)).size > 1) {
+    logger.warn(
+      { kind: "email", identifier: email, matchCount: matches.length },
+      "email reply matched leads in more than one org — dropped rather than guessed",
+    );
+    return null;
+  }
+  return matches[0] ?? null;
 }
 
 function pickDisambiguated(
