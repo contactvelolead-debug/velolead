@@ -79,6 +79,11 @@ function PlanCard({ planKey, amountPaise, currentPlanKey }: { planKey: PlanKey; 
   const plan = PLAN_CATALOG[planKey];
   const isCurrent  = currentPlanKey === planKey;
   const hasCurrent = currentPlanKey !== null;
+  // Same rule as the agency ladder: a tier whose Razorpay plan has not been
+  // created yet cannot be bought. Plan ids are added one at a time, so without
+  // this Growth, Scale and every yearly card showed a live "Choose" button that
+  // answered with a 503 — an error on the one button that takes money.
+  const purchasable = Boolean(plan.razorpayPlanId());
 
   return (
     <Card className={isCurrent ? "ring-2 ring-brand space-y-3" : "space-y-3"}>
@@ -97,12 +102,21 @@ function PlanCard({ planKey, amountPaise, currentPlanKey }: { planKey: PlanKey; 
           </li>
         ))}
       </ul>
-      <CheckoutButton
-        planKey={planKey}
-        label={`${plan.name} ${plan.cycle}`}
-        current={isCurrent}
-        changePlan={hasCurrent && !isCurrent}
-      />
+      {purchasable || isCurrent ? (
+        <CheckoutButton
+          planKey={planKey}
+          label={`${plan.name} ${plan.cycle}`}
+          current={isCurrent}
+          changePlan={hasCurrent && !isCurrent}
+        />
+      ) : (
+        <a
+          href={`mailto:sales@velolead.in?subject=Velolead%20${encodeURIComponent(`${plan.name} ${plan.cycle}`)}`}
+          className="inline-flex items-center justify-center w-full min-h-[40px] px-4 rounded-lg bg-white border border-border text-ink text-sm font-bold hover:bg-canvas transition-colors"
+        >
+          Talk to us
+        </a>
+      )}
     </Card>
   );
 }
