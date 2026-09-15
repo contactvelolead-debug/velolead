@@ -1,6 +1,8 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { requireOrg } from "@/auth/requireOrg";
+// ADMIN-only: a lead source's key is what brings leads in. A salesperson changing
+// or regenerating it would silently cut the business off from its own leads.
+import { requireAdmin } from "@/auth/requireAdmin";
 import { db } from "@/db/prisma";
 import { Prisma } from "@prisma/client";
 import { logger } from "@/lib/logger";
@@ -12,7 +14,7 @@ import { logger } from "@/lib/logger";
  * row that the /api/webhooks/lead-email endpoint uses for attribution.
  */
 export async function enableEmailInbox(): Promise<void> {
-  const { orgId } = await requireOrg();
+  const { orgId } = await requireAdmin();
 
   const existing = await db.leadSource.findFirst({
     where:  { orgId, type: "EMAIL_INBOX" },

@@ -58,6 +58,10 @@ export const leadRepo = {
   updateReachability: (orgId: string, id: string, reachabilityStatus: ReachabilityStatus) =>
     db.lead.updateMany({ where: { id, orgId }, data: { reachabilityStatus } }),
 
-  update: (orgId: string, id: string, data: Prisma.LeadUpdateInput) =>
+  // Scalar fields only. updateMany cannot perform relation writes (connect /
+  // disconnect) and Prisma rejects them at runtime, not compile time — so the type
+  // is the unchecked many-input, which has no relation fields. Set the foreign key
+  // directly instead, e.g. { assignedToId }.
+  update: (orgId: string, id: string, data: Prisma.LeadUncheckedUpdateManyInput) =>
     db.lead.updateMany({ where: { id, orgId }, data }),
 };

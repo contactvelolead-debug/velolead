@@ -2,7 +2,9 @@
 import { randomBytes } from "crypto";
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
-import { requireOrg } from "@/auth/requireOrg";
+// ADMIN-only: a lead source's key is what brings leads in. A salesperson changing
+// or regenerating it would silently cut the business off from its own leads.
+import { requireAdmin } from "@/auth/requireAdmin";
 import { db } from "@/db/prisma";
 import { logger } from "@/lib/logger";
 
@@ -15,7 +17,7 @@ import { logger } from "@/lib/logger";
  * already configured in Google Ads — use regenerateGoogleKey for that).
  */
 export async function enableGoogleAds(): Promise<void> {
-  const { orgId } = await requireOrg();
+  const { orgId } = await requireAdmin();
 
   const existing = await db.leadSource.findFirst({
     where:  { orgId, type: "GOOGLE_ADS" },
@@ -67,7 +69,7 @@ export async function enableGoogleAds(): Promise<void> {
  * must paste the new one into Google Ads.
  */
 export async function regenerateGoogleKey(): Promise<void> {
-  const { orgId } = await requireOrg();
+  const { orgId } = await requireAdmin();
 
   const existing = await db.leadSource.findFirst({
     where:  { orgId, type: "GOOGLE_ADS" },

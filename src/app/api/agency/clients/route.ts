@@ -51,6 +51,11 @@ export async function POST(req: NextRequest) {
   const agency  = await verifyAgency(session);
   if (!agency) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  // A client slot is what the agency pays for. Only an admin may use one.
+  if (agency.user.role !== "ADMIN") {
+    return NextResponse.json({ error: "Only an admin can add a client business." }, { status: 403 });
+  }
+
   const body = createSchema.safeParse(await req.json());
   if (!body.success) {
     return NextResponse.json({ error: body.error.flatten() }, { status: 400 });

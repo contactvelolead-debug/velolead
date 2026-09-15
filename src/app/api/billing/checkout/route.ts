@@ -35,6 +35,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Changing the plan spends the business's money. A salesperson — an agency's
+  // telecaller — must not be able to start a checkout or switch plans.
+  if (session.user.role !== "ADMIN") {
+    return NextResponse.json({ error: "Only an admin can change the plan." }, { status: 403 });
+  }
+
   const body = schema.safeParse(await req.json());
   if (!body.success) {
     return NextResponse.json({ error: "Invalid request" }, { status: 400 });

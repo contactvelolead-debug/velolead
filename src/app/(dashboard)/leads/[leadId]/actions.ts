@@ -24,8 +24,12 @@ export async function updateAssignee(
     const user = await db.user.findFirst({ where: { id: userId, orgId }, select: { id: true } });
     if (!user) return;
   }
+  // A foreign key, not a relation write: leadRepo.update runs updateMany (so the
+  // org scope stays in the WHERE), and updateMany rejects connect/disconnect at
+  // RUNTIME — every reassignment used to throw. assignedAt mirrors routeLead.
   await leadRepo.update(orgId, leadId, {
-    assignedTo: userId ? { connect: { id: userId } } : { disconnect: true },
+    assignedToId: userId,
+    assignedAt:   userId ? new Date() : null,
   });
   revalidatePath(`/leads/${leadId}`);
 }
