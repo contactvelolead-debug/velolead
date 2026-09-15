@@ -32,9 +32,10 @@ inspect the files first (or ask). What is built and working today:
 CORE SPINE
 - Reliability spine: ingestLead (dedup by UNIQUE org+providerLeadId, P2002 race
   handling, cross-source phone dedup within 24h), atomic insert + Event log,
-  pg-boss enqueue. worker/index.ts runs all jobs (handle-new-lead, fetch-meta-lead,
-  qualify-lead, process-owner-cmd, nudge-owner, send-follow-up, poll-indiamart,
-  prune-events). Horizontal scaling via FOR UPDATE SKIP LOCKED + advisory cron locks.
+  pg-boss enqueue. worker/index.ts runs all 14 jobs (new-lead handling, Meta lead
+  fetch, inbound screening, qualification, owner commands/alerts/nudges, follow-ups,
+  appointment reminders, daily agenda, warm digest, IndiaMART polling, billing
+  reconciliation, event pruning). Horizontal scaling via FOR UPDATE SKIP LOCKED + advisory cron locks.
 - WorkerHeartbeat row + /api/health/worker so a dead worker is detectable, not silent.
 
 PIPELINE
@@ -62,7 +63,8 @@ AI / VERTICAL-AGNOSTIC
 
 PLATFORM
 - Clerk auth + provisioning, Razorpay billing (idempotent webhooks, soft-gates that
-  PAUSE outreach with zero spend but keep the lead), self-serve 14-day trials,
+  PAUSE outreach with zero spend but keep the lead), self-serve 7-day trials (every signup
+  is created as an AGENCY org and gets Agency 5 limits while on trial),
   agency/client orgs + rep routing, team invitations + seat limits, analytics with
   shareable report tokens, Postgres-based rate limiting (no Redis).
 
@@ -74,7 +76,7 @@ A LEAD MUST NEVER BE DROPPED. Reliability + simplicity beat features and clevern
 ## Tech stack (don't substitute without asking)
 Next.js (App Router) + TypeScript · PostgreSQL + Prisma · pg-boss queue (in
 Postgres, no Redis) · separate worker process (worker/index.ts) · Resend (email)
-· MSG91 (SMS) · WhatsApp via provider (Interakt/Wati/Cloud API) · Claude API for
+· WhatsApp via Gupshup or Meta Cloud API (there is no SMS code) · Claude API for
 qualification/classification · Clerk auth · Render (persistent, NOT serverless).
 
 ## The reliability pattern (spine of the app)
@@ -93,7 +95,8 @@ Organization carries a language field (en/hi/hinglish). org_id on every tenant t
 ## Architecture boundaries (keep clean so gaps slot in without rewrites)
 src/sources/   = lead-source abstraction (Meta, website-form, IndiaMART, email-inbox,
                  Google Ads all built; each normalises to ingestLead — add new ones here)
-src/messaging/ = channel abstraction (email→sms→whatsapp→voice all interchangeable)
+src/messaging/ = channel abstraction (leads are messaged on WhatsApp only; email is
+                 used for owner alerts and invites)
 src/ai/        = prompts + classifier + language layer (English/Hindi/Hinglish), editable.
                  Prompts read the per-org Business Profile (businessProfile.ts) so the AI
                  adapts to any vertical; pass it from the pipeline, never hardcode a vertical.
@@ -109,6 +112,9 @@ Every row carries org_id. Every query scoped to caller's org. Never cross-org da
   signature, reads plan/billing-cycle from subscription.notes on the webhook (NEVER
   from the client body), and dedupes events via ProcessedWebhookEvent. Keep these
   invariants if you touch it.
+- An ingest key is PUBLIC (every website widget embeds it) — never a credential on
+  its own. Gupshup callback URLs also carry a signed token (src/lib/gupshupCallbackAuth.ts),
+  and owner-command lookup never searches across orgs.
 - Multi-tenant inbound FAILS CLOSED: never guess a lead's org across tenants
   (cross-org fallback is dev-only, behind ALLOW_CROSS_ORG_INBOUND_FALLBACK).
 
