@@ -26,7 +26,9 @@ test("prices come from the plan ladder, never typed into the page", () => {
 });
 
 test("every policy a reviewer looks for is linked from the page", () => {
-  for (const href of ["/terms", "/privacy", "/refund", "/contact"]) {
+  // Razorpay's India activation list: About, Contact, Pricing (this page), Terms,
+  // Privacy, Refunds — plus Shipping, which its checks also look for on digital businesses.
+  for (const href of ["/about", "/terms", "/privacy", "/refund", "/shipping", "/contact"]) {
     assert.ok(page.includes(`href="${href}"`), `${href} must be linked from the public page`);
   }
 });

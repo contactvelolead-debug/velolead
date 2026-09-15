@@ -145,9 +145,11 @@ export default async function HomePage() {
         <div className="max-w-5xl mx-auto px-4 py-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-sm text-gray-500">
           <p>© {new Date().getFullYear()} Velolead</p>
           <nav className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
+            <Link href="/about" className="hover:text-ink">About</Link>
             <Link href="/terms" className="hover:text-ink">Terms</Link>
             <Link href="/privacy" className="hover:text-ink">Privacy</Link>
             <Link href="/refund" className="hover:text-ink">Refund &amp; Cancellation</Link>
+            <Link href="/shipping" className="hover:text-ink">Shipping &amp; Delivery</Link>
             <Link href="/contact" className="hover:text-ink">Contact</Link>
           </nav>
         </div>
