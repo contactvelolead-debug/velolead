@@ -155,6 +155,11 @@ only **Google + Email** remain.
 
 # PART 3 — Razorpay
 
+> **Status, 15 September 2026:** account created as **Unregistered** (Razorpay's
+> name for Individual), website details accepted, dashboard showing **live mode**.
+> Test mode and live mode share nothing — not keys, not plans, not webhooks. Do the
+> whole of 3.3–3.5 and the final check in **Test mode first**, then repeat in live.
+
 ## 3.1 Account and KYC — do this first, it waits on them
 
 [dashboard.razorpay.com](https://dashboard.razorpay.com) → sign up with
@@ -179,9 +184,9 @@ verification, up to 3 working days.
 
 Left menu → **Payment Products → Subscriptions**. Activate if it is not already.
 
-## 3.3 Create three plans
+## 3.3 Create six plans
 
-**Subscriptions → Plans → + New Plan**, three times.
+**Subscriptions → Plans → + New Plan**, six times.
 
 ⚠️ **A plan cannot be edited or deleted once created.** Get the amount right the
 first time.
@@ -189,13 +194,23 @@ first time.
 | Plan Name | Billing Amount | Billing Frequency | Interval |
 |---|---|---|---|
 | `Starter Monthly` | `1499` | Monthly | 1 |
+| `Growth Monthly` | `3499` | Monthly | 1 |
+| `Scale Monthly` | `6999` | Monthly | 1 |
+| `Agency 3 Monthly` | `8499` | Monthly | 1 |
 | `Agency 5 Monthly` | `13999` | Monthly | 1 |
 | `Agency 10 Monthly` | `25999` | Monthly | 1 |
 
-Each one gives you a **Plan ID** like `plan_XXXXXXXXXXXX`. Copy all three.
+Each one gives you a **Plan ID** like `plan_XXXXXXXXXXXX`. Copy all six.
 
-Only these three for now. Any tier without a plan id shows "contact sales"
-instead of a checkout button — a safe, deliberate fallback, not a bug.
+These six are every price on the public home page that someone can reasonably
+buy without a conversation, and **Agency 3 is the agency entry point** — the one
+an agency is most likely to pick first. Agency 15, 25, 40 and all yearly plans
+can wait: any tier without a plan id shows **"Talk to us"** instead of a checkout
+button — a safe, deliberate fallback, not a bug.
+
+The amounts must match `src/billing/planTiers.ts` exactly. The home page reads
+its prices from there, so a plan created at a different amount means the public
+price and the charged price disagree.
 
 ## 3.4 API keys
 
@@ -247,6 +262,9 @@ RAZORPAY_KEY_ID=rzp_test_XXXXXXXXXXXXXX
 RAZORPAY_KEY_SECRET=XXXXXXXXXXXXXXXXXXXXXXXX
 RAZORPAY_WEBHOOK_SECRET=XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 RAZORPAY_PLAN_STARTER_MONTHLY=plan_XXXXXXXXXXXX
+RAZORPAY_PLAN_GROWTH_MONTHLY=plan_XXXXXXXXXXXX
+RAZORPAY_PLAN_SCALE_MONTHLY=plan_XXXXXXXXXXXX
+RAZORPAY_PLAN_AGENCY3_MONTHLY=plan_XXXXXXXXXXXX
 RAZORPAY_PLAN_AGENCY5_MONTHLY=plan_XXXXXXXXXXXX
 RAZORPAY_PLAN_AGENCY10_MONTHLY=plan_XXXXXXXXXXXX
 ```
@@ -259,6 +277,9 @@ RAZORPAY_PLAN_AGENCY10_MONTHLY=plan_XXXXXXXXXXXX
 | `RAZORPAY_KEY_SECRET` | Step 3.4 → **Key Secret** (shown once) |
 | `RAZORPAY_WEBHOOK_SECRET` | Step 3.5 → the string you generated |
 | `RAZORPAY_PLAN_STARTER_MONTHLY` | Step 3.3 → Starter Monthly's Plan ID |
+| `RAZORPAY_PLAN_GROWTH_MONTHLY` | Step 3.3 → Growth Monthly's Plan ID |
+| `RAZORPAY_PLAN_SCALE_MONTHLY` | Step 3.3 → Scale Monthly's Plan ID |
+| `RAZORPAY_PLAN_AGENCY3_MONTHLY` | Step 3.3 → Agency 3 Monthly's Plan ID |
 | `RAZORPAY_PLAN_AGENCY5_MONTHLY` | Step 3.3 → Agency 5 Monthly's Plan ID |
 | `RAZORPAY_PLAN_AGENCY10_MONTHLY` | Step 3.3 → Agency 10 Monthly's Plan ID |
 
@@ -273,9 +294,9 @@ kind of mistake to notice.
 # The final check
 
 1. `https://velolead.in/billing`
-2. Starter, Agency 5 and Agency 10 now show **"Choose …"** buttons instead of
-   "Talk to us"
-3. Click **Choose Agency 5** → Razorpay checkout opens
+2. Starter, Growth, Scale, Agency 3, Agency 5 and Agency 10 now show
+   **"Choose …"** buttons; every other tier still says "Talk to us"
+3. Click **Choose Agency 3** → Razorpay checkout opens
 4. Pay with the test card: **`4111 1111 1111 1111`**, any future expiry, any CVV
 5. Back in the app the plan reads **ACTIVE**
 6. The **Agency** tab is live — the webhook promoted the org
@@ -293,8 +314,8 @@ Test and live modes share nothing — not keys, not plans.
 
 1. Switch the dashboard to **Live mode**
 2. Generate live API keys
-3. Create the same three plans again in live mode
+3. Create the same six plans again in live mode, at the same amounts
 4. Point the webhook at live and note its secret
-5. Replace all six values in Render
+5. Replace all nine values in Render (key id, key secret, webhook secret, six plan ids)
 
 Everything else stays as it is.
