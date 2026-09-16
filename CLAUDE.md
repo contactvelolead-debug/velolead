@@ -89,7 +89,7 @@ lead is visibly STUCK, never silently lost.
 
 ## Data model notes
 Lead carries: UNIQUE (org_id, provider_lead_id), first_response_at,
-classification (hot/warm/cold), reachability_status (unknown/valid/suspect).
+score (HOT/WARM/COLD), reachability_status (unknown/valid/suspect).
 Organization carries a language field (en/hi/hinglish). org_id on every tenant table.
 
 ## Architecture boundaries (keep clean so gaps slot in without rewrites)
