@@ -2,7 +2,7 @@ export const metadata = { title: "Terms of Service — Velolead" };
 
 // NOTE: Practical starting template, not legal advice. Have a lawyer review.
 export default function TermsPage() {
-  const updated = "22 August 2026";
+  const updated = "19 September 2026";
   return (
     <article className="max-w-none space-y-5 text-sm leading-relaxed text-gray-700">
       <div>
@@ -25,7 +25,7 @@ export default function TermsPage() {
         <ul className="list-disc pl-5 space-y-1">
           <li>Plans are billed monthly or yearly via Razorpay; access requires an active subscription.</li>
           <li>Plan limits (e.g. monthly lead volume, team seats) are enforced. Over a lead cap, automated outreach pauses but your leads are still captured.</li>
-          <li>Every new organisation gets a 7-day free trial. No card is required to start it.</li>
+          <li>While trial places last, new organisations get a 7-day free trial with no card required. Once they are gone, a paid plan is needed to start.</li>
           <li>You may cancel anytime; access continues to the end of the paid period. See our <a href="/refund" className="text-brand hover:underline">Refund &amp; Cancellation Policy</a> for when money is returned.</li>
         </ul>
       </Section>

@@ -5,7 +5,7 @@ export const metadata = { title: "Refund & Cancellation Policy — Velolead" };
 // will activate a live account — this page exists to satisfy that and to set
 // honest expectations with customers.
 export default function RefundPage() {
-  const updated = "22 August 2026";
+  const updated = "19 September 2026";
   return (
     <article className="max-w-none space-y-5 text-sm leading-relaxed text-gray-700">
       <div>
@@ -15,15 +15,16 @@ export default function RefundPage() {
 
       <p>
         Velolead is a subscription service. We would rather you decide before you pay
-        than ask for money back afterwards, which is why every new organisation gets a
-        free trial with no card required.
+        than ask for money back afterwards, which is why we offer a free trial with no
+        card required while trial places last.
       </p>
 
       <Section title="1. Free trial">
         <p>
-          Every new organisation gets a <strong>7-day free trial</strong> with full access
-          and no payment details required. If you do not subscribe, the trial simply ends
-          and nothing is charged. Your leads and data stay in your account.
+          While trial places last, new organisations get a <strong>7-day free trial</strong>
+          with full access and no payment details required. Once they are gone, a plan is
+          chosen before starting. If you do not subscribe after a trial, it simply ends and
+          nothing is charged. Your leads and data stay in your account.
         </p>
       </Section>
 

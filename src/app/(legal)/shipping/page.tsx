@@ -7,7 +7,7 @@ export const metadata = { title: "Shipping & Delivery Policy — Velolead" };
 // expectations about when access is delivered — including the one delay that is
 // not ours to control, Meta's approval of WhatsApp message templates.
 export default function ShippingPage() {
-  const updated = "15 September 2026";
+  const updated = "19 September 2026";
   return (
     <article className="max-w-none space-y-5 text-sm leading-relaxed text-gray-700">
       <div>
@@ -24,7 +24,7 @@ export default function ShippingPage() {
       <Section title="1. When you get access">
         <ul className="list-disc pl-5 space-y-1">
           <li>Your account is available immediately after you sign up.</li>
-          <li>The 7-day free trial starts the moment your account is created.</li>
+          <li>If your account includes the 7-day free trial, it starts the moment the account is created.</li>
           <li>
             A paid plan activates within a few minutes of a successful payment. You will see
             it on the Billing page, and a payment receipt is sent to your email.

@@ -24,6 +24,7 @@ import { getOrgSetupStatus } from "@/core/org/setupStatus";
 import { getLeadUsage } from "@/core/billing/usage";
 import { getRazorpay, isRazorpayConfigured } from "@/lib/razorpay";
 import { TIERS } from "@/billing/planTiers";
+import { TRIAL_SLOTS, trialSlotsLeft } from "@/core/billing/trialOffer";
 
 const BASE = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
 const args = process.argv.slice(2);
@@ -129,6 +130,7 @@ async function checkBilling(): Promise<void> {
 // ── 4. Each business: can it actually answer a lead right now? ───────────────
 async function checkOrgs(): Promise<void> {
   head("Businesses in the database");
+  console.log(`  free trial places left: ${await trialSlotsLeft()} of ${TRIAL_SLOTS}`);
   const orgs = await db.organization.findMany({
     select: {
       id: true, name: true, type: true, ingestKey: true, agencyId: true,

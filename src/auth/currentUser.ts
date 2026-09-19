@@ -10,6 +10,7 @@ import { auth, currentUser as clerkCurrentUser } from "@clerk/nextjs/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/db/prisma";
 import { logger } from "@/lib/logger";
+import { trialEndsAtForNewOrg } from "@/core/billing/trialOffer";
 
 // Length of the free self-serve trial granted to every brand-new org on signup.
 //
@@ -143,9 +144,11 @@ async function provisionUser(clerkUserId: string): Promise<OrgSession> {
           // unpaid, clientOrgs falls to 0: no new clients, existing ones still
           // visible, nothing to revoke by hand.
           type:        "AGENCY",
-          // Self-serve 7-day trial. While unexpired the org has full access at
-          // Agency-5 limits — no manual DB seeding, no payment needed.
-          trialEndsAt: new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000),
+          // Self-serve 7-day trial — for the first TRIAL_SLOTS signups only
+          // (see trialOffer.ts). While unexpired the org has the whole product
+          // with a small lead allowance, no payment needed. Once the places are
+          // gone this is null, and the dashboard sends the org to /billing.
+          trialEndsAt: await trialEndsAtForNewOrg(tx, TRIAL_DAYS),
           users: {
             create: {
               clerkUserId,

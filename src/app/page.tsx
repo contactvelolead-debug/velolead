@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@clerk/nextjs/server";
 import { TIERS, type Tier } from "@/billing/planTiers";
+import { TRIAL_SLOTS, trialSlotsLeft } from "@/core/billing/trialOffer";
 
 export const metadata = { title: "WhatsApp lead response for Indian businesses" };
 
@@ -45,6 +46,12 @@ export default async function HomePage() {
   const { userId } = await auth();
   if (userId) redirect("/dashboard");
 
+  // Free trials go to the first TRIAL_SLOTS businesses only. The page says how
+  // many are left — and stops promising one the moment they are gone.
+  const slotsLeft = await trialSlotsLeft();
+  const trialOpen = slotsLeft > 0;
+  const cta       = trialOpen ? "Start free trial" : "Get started";
+
   return (
     <div className="min-h-screen bg-canvas font-sans text-ink">
       <header className="border-b border-border bg-white">
@@ -57,7 +64,7 @@ export default async function HomePage() {
               href="/sign-up"
               className="hidden sm:inline-flex items-center px-3 min-h-[36px] rounded-md bg-brand text-white font-semibold hover:bg-brand-dark"
             >
-              Start free trial
+              {cta}
             </Link>
           </nav>
         </div>
@@ -74,10 +81,14 @@ export default async function HomePage() {
             leads that are ready to buy.
           </p>
           <div className="mt-7 flex flex-col sm:flex-row items-center justify-center gap-3">
-            <Link href="/sign-up" className={PRIMARY_CTA}>Start 7-day free trial</Link>
+            <Link href="/sign-up" className={PRIMARY_CTA}>{trialOpen ? "Start 7-day free trial" : "Get started"}</Link>
             <a href="#pricing" className={SECONDARY_CTA}>See pricing</a>
           </div>
-          <p className="mt-3 text-sm text-gray-400">No card required.</p>
+          <p className="mt-3 text-sm text-gray-400">
+            {trialOpen
+              ? `No card required. Free trials are open to the first ${TRIAL_SLOTS} businesses — ${slotsLeft} left.`
+              : "Free trial places are all taken. Choose a plan to get started."}
+          </p>
         </section>
 
         <section className="max-w-5xl mx-auto px-4 pb-14">
@@ -100,7 +111,7 @@ export default async function HomePage() {
             </p>
 
             <div className="mt-8 grid gap-4 sm:grid-cols-3">
-              {INDIVIDUAL.map((t) => <PlanCard key={t.slug} tier={t} />)}
+              {INDIVIDUAL.map((t) => <PlanCard key={t.slug} tier={t} cta={cta} />)}
             </div>
 
             <h3 className="mt-14 text-lg font-bold">For agencies managing client businesses</h3>
@@ -158,7 +169,7 @@ export default async function HomePage() {
   );
 }
 
-function PlanCard({ tier }: { tier: Tier }) {
+function PlanCard({ tier, cta }: { tier: Tier; cta: string }) {
   return (
     <div className="flex flex-col bg-white border border-border rounded-xl shadow-card p-5">
       <p className="font-bold">{tier.name}</p>
@@ -177,7 +188,7 @@ function PlanCard({ tier }: { tier: Tier }) {
           </li>
         ))}
       </ul>
-      <Link href="/sign-up" className={`mt-5 ${SECONDARY_CTA} sm:w-full`}>Start free trial</Link>
+      <Link href="/sign-up" className={`mt-5 ${SECONDARY_CTA} sm:w-full`}>{cta}</Link>
     </div>
   );
 }

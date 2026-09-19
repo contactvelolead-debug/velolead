@@ -10,6 +10,7 @@
 import { db } from "@/db/prisma";
 import { getEntitlements, isOutreachBlocked } from "@/billing/plans";
 import { resolveBillingState } from "@/core/billing/billingScope";
+import { TRIAL_LEAD_CAP } from "@/core/billing/trialOffer";
 import type { SubscriptionStatus } from "@prisma/client";
 
 // Entitlements a trial org inherits while its trial is active and it has no paid
@@ -58,7 +59,11 @@ function isOnTrial(billing: TrialResolvable): boolean {
  * again.
  */
 function entitlementsFor(billing: TrialResolvable) {
-  return getEntitlements(isOnTrial(billing) ? TRIAL_PLAN_KEY : billing.planKey);
+  if (!isOnTrial(billing)) return getEntitlements(billing.planKey);
+  // The trial shows the whole Agency 5 product — client slots, seats, the agency
+  // view — but answers only TRIAL_LEAD_CAP leads. Each answered lead costs a Claude
+  // call, and at Agency 5's 2,500 one unpaid trial could run to ~₹5,000.
+  return { ...getEntitlements(TRIAL_PLAN_KEY), leadCapPerMonth: TRIAL_LEAD_CAP };
 }
 
 // India has no DST, so a fixed offset is exact — the same constant the nudge,

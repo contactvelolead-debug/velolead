@@ -265,9 +265,20 @@ test("B8: EVERY meter applies the trial substitution, not just the lead cap", ()
     .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
     .join("\n");
 
+  // The resolver is the ONE place allowed to read the plan key — and only for an
+  // org that is not on trial. Every meter must go through it.
+  assert.match(
+    code,
+    /if \(!isOnTrial\(billing\)\) return getEntitlements\(billing\.planKey\);/,
+    "the resolver reads the plan key only when the org is NOT on trial",
+  );
+  const start  = code.indexOf("function entitlementsFor(");
+  const end    = code.indexOf("\n}\n", start);
+  const meters = start >= 0 && end > start ? code.slice(0, start) + code.slice(end + 3) : code;
+
   // Reading the plan key directly is how the two drifted apart. No meter may.
   assert.ok(
-    !code.includes("getEntitlements(billing.planKey)"),
+    !meters.includes("getEntitlements(billing.planKey)"),
     "a meter reading billing.planKey directly silently loses the trial's entitlements",
   );
 
