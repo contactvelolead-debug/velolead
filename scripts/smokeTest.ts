@@ -80,6 +80,13 @@ async function checkSecurity(): Promise<void> {
     ? ok("Gupshup webhook rejects an unsigned callback URL")
     : bad(`Gupshup webhook answered ${gs.status} ${gs.body} — expected 401 Invalid callback URL`);
 
+  const gsPath = await hit(`/api/webhooks/gupshup/${fakeKey}/${"0".repeat(40)}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+  });
+  gsPath.status === 401 && gsPath.body.includes("Invalid callback URL")
+    ? ok("Gupshup callback URL (token in path) rejects a forged token")
+    : bad(`Gupshup path-form webhook answered ${gsPath.status} ${gsPath.body} — expected 401 Invalid callback URL`);
+
   const inbound = await hit(`/api/webhooks/inbound/${fakeKey}`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name: "smoke", phone: "+919999999999" }),

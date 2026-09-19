@@ -205,8 +205,9 @@ export async function getAppDetails(appId: string): Promise<GupshupAppDetails> {
 export function inboundCallbackUrl(ingestKey: string): string {
   const base = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
   // The ingest key names the org but is public (every website widget embeds it),
-  // so the URL also carries a per-org signed token. See gupshupCallbackAuth.ts.
-  return `${base}/api/webhooks/gupshup/${ingestKey}?t=${gupshupCallbackToken(ingestKey)}`;
+  // so the URL also carries a per-org signed token — as a PATH segment, which no
+  // provider can drop the way it might drop a query string. See gupshupCallbackAuth.ts.
+  return `${base}/api/webhooks/gupshup/${ingestKey}/${gupshupCallbackToken(ingestKey)}`;
 }
 
 // ── Default templates (auto-created on connect so the owner does ZERO setup) ─────

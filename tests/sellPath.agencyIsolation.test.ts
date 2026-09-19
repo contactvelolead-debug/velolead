@@ -114,7 +114,7 @@ test("B6: a client's inbound webhook URL carries that client's own ingest key", 
   const clientUrl = inboundCallbackUrl("client-key-uuid");
   const agencyUrl = inboundCallbackUrl("agency-key-uuid");
 
-  assert.match(clientUrl, /\/api\/webhooks\/gupshup\/client-key-uuid\?t=[0-9a-f]*$/);
+  assert.match(clientUrl, /\/api\/webhooks\/gupshup\/client-key-uuid\/[0-9a-f]*$/);
   assert.notEqual(clientUrl, agencyUrl, "two orgs must never share a callback URL");
   assert.equal(
     clientUrl.includes("agency-key-uuid"), false,

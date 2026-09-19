@@ -69,3 +69,6 @@ tree.txt
 
 # one-off local probes
 *.tmp.ts
+
+# Local backup of a removed WhatsApp connection (no secrets, but not ours to publish)
+whatsapp-connection-backup.json

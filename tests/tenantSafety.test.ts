@@ -34,7 +34,8 @@ test(
     assert.equal(verifyGupshupCallbackToken("key-a", b), false, "another org's token must not verify");
     assert.equal(verifyGupshupCallbackToken("key-a", null), false, "the public ingest key alone is not a credential");
     assert.equal(verifyGupshupCallbackToken("key-a", ""), false);
-    assert.ok(inboundCallbackUrl("key-a").endsWith(`/api/webhooks/gupshup/key-a?t=${a}`));
+    assert.ok(inboundCallbackUrl("key-a").endsWith(`/api/webhooks/gupshup/key-a/${a}`),
+      "the token is a path segment, which no provider can strip like a query string");
   },
 );
 
@@ -44,8 +45,8 @@ test("with no secret configured, no callback verifies (fail closed)", () => {
 });
 
 test("the Gupshup webhook checks the token before touching the database", () => {
-  const r = src("../src/app/api/webhooks/gupshup/[ingestKey]/route.ts");
-  const verify = r.indexOf("verifyGupshupCallbackToken(params.ingestKey");
+  const r = src("../src/sources/whatsapp/gupshupInbound.ts");
+  const verify = r.indexOf("verifyGupshupCallbackToken(ingestKey, token)");
   const lookup = r.indexOf("db.organization.findUnique");
   assert.ok(verify > 0 && lookup > 0 && verify < lookup, "token check must precede the org lookup");
   assert.match(r, /app \?\? org\.whatsappAccount\?\.phoneNumberId/,
@@ -108,4 +109,11 @@ test("reassigning a lead sets the foreign key — updateMany cannot connect a re
   assert.equal(/connect:\s*\{/.test(a), false, "no relation connect through updateMany");
   assert.match(a, /assignedToId: userId/);
   assert.match(src("../src/db/repositories/leadRepo.ts"), /Prisma\.LeadUncheckedUpdateManyInput/);
+});
+
+test("both Gupshup callback routes go through the one signed handler", () => {
+  const pathForm  = src("../src/app/api/webhooks/gupshup/[ingestKey]/[token]/route.ts");
+  const queryForm = src("../src/app/api/webhooks/gupshup/[ingestKey]/route.ts");
+  assert.match(pathForm,  /handleGupshupInbound\(req, params\.ingestKey, params\.token\)/);
+  assert.match(queryForm, /handleGupshupInbound\(req, params\.ingestKey, req\.nextUrl\.searchParams\.get\("t"\)\)/);
 });
