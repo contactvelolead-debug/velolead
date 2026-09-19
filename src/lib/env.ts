@@ -18,6 +18,10 @@ const schema = z.object({
   // ── Resend ───────────────────────────────────────────────────────────────
   RESEND_API_KEY: z.string().default(""),
   RESEND_FROM_EMAIL: z.string().default(""),
+  // Signing secret of the Resend "email.received" webhook (starts with whsec_).
+  // Email-to-Lead through Resend Inbound arrives at /api/webhooks/resend-inbound,
+  // which rejects every delivery without it (fail closed).
+  RESEND_WEBHOOK_SECRET: z.string().default(""),
 
   // (No MSG91/SMS vars: leads are messaged over WhatsApp only — see src/messaging.)
 
@@ -218,6 +222,8 @@ function assertProductionConfig(): void {
       "WHATSAPP_PHONE_NUMBER_ID / WHATSAPP_ACCESS_TOKEN are set — these are a DEV-ONLY shared number and are ignored in production. " +
       "Every org messages from its own connected number; one with no working credentials fails visibly instead of borrowing yours",
     );
+  if (!env.RESEND_WEBHOOK_SECRET)
+    warn.push("RESEND_WEBHOOK_SECRET is unset — Email-to-Lead via Resend Inbound rejects every delivery, so forwarded Facebook/portal lead emails will not arrive");
   if (!env.SENTRY_DSN)
     warn.push("SENTRY_DSN is unset — runtime errors will only go to the console (no Sentry)");
   if (!env.INBOUND_REPLY_SECRET)
