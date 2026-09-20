@@ -10,6 +10,7 @@
  *                                                  # (reply on WhatsApp and watch)
  *
  * Options: --org <orgId|email>   pick the business (needed when you have several)
+ *          --base <url>          check a different deployment (default: NEXT_PUBLIC_APP_URL)
  *          --minutes <n>         how long `watch` follows (default 10)
  *
  * `check` only reads. `lead` WRITES a real lead and sends a real WhatsApp
@@ -26,8 +27,11 @@ import { getRazorpay, isRazorpayConfigured } from "@/lib/razorpay";
 import { TIERS } from "@/billing/planTiers";
 import { TRIAL_SLOTS, trialSlotsLeft } from "@/core/billing/trialOffer";
 
-const BASE = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
 const args = process.argv.slice(2);
+// Which deployment to check. NEXT_PUBLIC_APP_URL is the source of truth (it is what
+// customer-facing links are built from), with --base for a one-off against another host.
+const baseArg = args.includes("--base") ? args[args.indexOf("--base") + 1] : undefined;
+const BASE = (baseArg ?? env.NEXT_PUBLIC_APP_URL).replace(/\/+$/, "");
 const mode = (args[0] && !args[0].startsWith("--") ? args[0] : "check") as "check" | "lead" | "watch";
 const flag = (name: string): string | undefined => {
   const i = args.indexOf(`--${name}`);
