@@ -87,6 +87,14 @@ export default async function ChannelsPage() {
   const wa    = statusBadge(waConfigured);
   const email = statusBadge(emailConfigured);
 
+  // The deployment-wide WhatsApp number is DEVELOPMENT ONLY — resolveWaTransport
+  // returns null for it in production. Showing that card to a customer therefore
+  // advertised a number their leads will never be messaged from, and printed our
+  // own phone number id, owner number and (masked) token on their settings page.
+  const showSystemDefault = process.env.NODE_ENV !== "production";
+  // In production there is no fallback, so only the org's own connection counts.
+  const canTestWhatsApp   = Boolean(connected) || (showSystemDefault && waConfigured);
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -102,39 +110,52 @@ export default async function ChannelsPage() {
         inboundCallbackUrl={inboundCallbackUrl}
       />
 
-      <div className="px-4 py-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-700 leading-relaxed">
-        Email credentials below are managed via server environment variables.
-        Non-secret identifiers are shown; secrets are masked. Use <strong>Send test</strong> to
-        verify connectivity end-to-end.
-      </div>
-
-      {/* ── WhatsApp system default (dev/test fallback) ──────────────────── */}
-      <Card className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span className="text-xl" aria-hidden>💬</span>
-            <div>
-              <p className="font-semibold text-sm text-ink">WhatsApp — system default</p>
-              <p className="text-xs text-gray-400">Used only when your organisation hasn’t connected its own number above.</p>
-            </div>
-          </div>
-          <Badge variant={wa.variant}>{wa.label}</Badge>
+      {/* ── Send a test WhatsApp message from this org's own number ──────── */}
+      <Card className="space-y-2">
+        <div>
+          <p className="font-semibold text-sm text-ink">Send a test message</p>
+          <p className="text-xs text-gray-400">
+            Enter your own WhatsApp number to check a lead would really receive a reply.
+          </p>
         </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <ReadOnlyField label="Phone Number ID"     value={env.WHATSAPP_PHONE_NUMBER_ID} />
-          <ReadOnlyField label="Owner WhatsApp #"     value={env.OWNER_WHATSAPP_NUMBER} />
-          <ReadOnlyField label="Lead template"        value={env.WHATSAPP_LEAD_TEMPLATE_NAME} />
-          <ReadOnlyField label="Owner alert template" value={env.WHATSAPP_OWNER_TEMPLATE_NAME} />
-          <ReadOnlyField label="Template language"    value={env.WHATSAPP_TEMPLATE_LANGUAGE} />
-          <ReadOnlyField label="Access token"         value={env.WHATSAPP_ACCESS_TOKEN} secret />
-        </div>
-
-        <div className="pt-1">
-          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1.5">Test</p>
-          <TestChannel channelKey="whatsapp" placeholder="919876543210" disabled={!waConfigured && !connected} />
-        </div>
+        <TestChannel
+          channelKey="whatsapp"
+          placeholder="919876543210"
+          disabled={!canTestWhatsApp}
+          disabledHint="Connect your WhatsApp number above first — the test sends from your number."
+        />
       </Card>
+
+      {/* ── WhatsApp system default — DEV ONLY, see showSystemDefault ─────── */}
+      {showSystemDefault && (
+        <Card className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="text-xl" aria-hidden>💬</span>
+              <div>
+                <p className="font-semibold text-sm text-ink">WhatsApp — system default (development)</p>
+                <p className="text-xs text-gray-400">Local fallback number. Never used in production.</p>
+              </div>
+            </div>
+            <Badge variant={wa.variant}>{wa.label}</Badge>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <ReadOnlyField label="Phone Number ID"     value={env.WHATSAPP_PHONE_NUMBER_ID} />
+            <ReadOnlyField label="Owner WhatsApp #"     value={env.OWNER_WHATSAPP_NUMBER} />
+            <ReadOnlyField label="Lead template"        value={env.WHATSAPP_LEAD_TEMPLATE_NAME} />
+            <ReadOnlyField label="Owner alert template" value={env.WHATSAPP_OWNER_TEMPLATE_NAME} />
+            <ReadOnlyField label="Template language"    value={env.WHATSAPP_TEMPLATE_LANGUAGE} />
+            <ReadOnlyField label="Access token"         value={env.WHATSAPP_ACCESS_TOKEN} secret />
+          </div>
+        </Card>
+      )}
+
+      <div className="px-4 py-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-700 leading-relaxed">
+        Email is used only to notify you — hot-lead alerts and team invites. It is run by
+        Velolead, so there is nothing for you to set up. Use <strong>Send test</strong> to
+        check it reaches you.
+      </div>
 
       {/* ── Email (Resend) — owner notifications only (NOT lead replies) ──── */}
       <Card className="space-y-4">
@@ -142,21 +163,22 @@ export default async function ChannelsPage() {
           <div className="flex items-center gap-2">
             <span className="text-xl" aria-hidden>✉️</span>
             <div>
-              <p className="font-semibold text-sm text-ink">Email — Resend</p>
-              <p className="text-xs text-gray-400">Owner notifications (hot-lead alerts, team invites) — leads are replied to via WhatsApp only.</p>
+              <p className="font-semibold text-sm text-ink">Email alerts</p>
+              <p className="text-xs text-gray-400">Hot-lead alerts and team invites come to you by email. Leads themselves are only ever answered on WhatsApp.</p>
             </div>
           </div>
           <Badge variant={email.variant}>{email.label}</Badge>
         </div>
 
+        {/* The API key is VELOLEAD's, not the customer's — there is nothing they can
+            do with it and nothing to configure, so only the sending address is shown. */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <ReadOnlyField label="From address" value={env.RESEND_FROM_EMAIL} />
-          <ReadOnlyField label="API key"      value={env.RESEND_API_KEY} secret />
+          <ReadOnlyField label="Alerts come from" value={env.RESEND_FROM_EMAIL} />
         </div>
 
         <div className="pt-1">
           <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1.5">Test</p>
-          <TestChannel channelKey="email" placeholder="you@example.com" disabled={!emailConfigured} inputType="email" />
+          <TestChannel channelKey="email" placeholder="you@example.com" disabled={!emailConfigured} inputType="email" disabledHint="Email alerts aren’t switched on yet, so there is nothing to test." />
         </div>
       </Card>
     </div>

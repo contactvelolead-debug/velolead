@@ -1,0 +1,105 @@
+/**
+ * The dashboard is read by business owners and by agency staff, not by us.
+ *
+ * It used to tell them to "set its environment variables" before they could send
+ * a test message — an instruction only a developer with shell access could act
+ * on, on a page where nothing they could click would ever satisfy it. The same
+ * page printed VELOLEAD's own WhatsApp phone-number id, owner number and API key
+ * as if they were the customer's settings, under a "system default" card for a
+ * number resolveWaTransport refuses to use in production at all.
+ *
+ * This test reads the rendered strings of every dashboard file and fails on that
+ * vocabulary coming back. It deliberately ignores comments: explaining WHY in the
+ * source is how the rest of this codebase works.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+const UI_ROOT = new URL("../src/app/(dashboard)/", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+
+function files(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) return files(full);
+    return /\.(tsx|ts)$/.test(name) ? [full] : [];
+  });
+}
+
+/** Source with every comment blanked out, so only real copy is examined. */
+function withoutComments(src: string): string {
+  return src
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/(^|[^:])\/\/[^\n]*/g, "$1 ");
+}
+
+/** Words a customer cannot act on, and what to say instead. */
+const BANNED: Array<{ re: RegExp; instead: string }> = [
+  { re: /environment variable/i, instead: "name the button or field they should use" },
+  { re: /\benv var\b/i,          instead: "name the button or field they should use" },
+  { re: /check your configuration/i, instead: "say which setting to check, and where" },
+  { re: /contact the developer|ask your developer/i, instead: "tell them what to do themselves" },
+];
+
+test("no dashboard screen asks a customer to do a developer's job", () => {
+  const offences: string[] = [];
+
+  for (const file of files(UI_ROOT)) {
+    const src = withoutComments(readFileSync(file, "utf8"));
+    for (const { re, instead } of BANNED) {
+      const hit = src.match(re);
+      if (hit) {
+        const line = src.slice(0, hit.index).split("\n").length;
+        offences.push(`${file.split("(dashboard)")[1]}:${line} — "${hit[0]}" (${instead})`);
+      }
+    }
+  }
+
+  assert.deepEqual(offences, [], `developer-facing copy is shown to customers:\n${offences.join("\n")}`);
+});
+
+test("the test-send box tells the reader what to do when it is disabled", () => {
+  const testChannel = readFileSync(new URL("../src/app/(dashboard)/settings/channels/TestChannel.tsx", import.meta.url), "utf8");
+  assert.match(testChannel, /disabledHint\?: string;/, "call sites must be able to name the next step");
+  assert.match(testChannel, /\{disabledHint \?\? "/, "and there must be a human fallback");
+
+  // Both places an agency or owner meets it pass their own sentence.
+  for (const rel of [
+    "../src/app/(dashboard)/settings/channels/page.tsx",
+    "../src/app/(dashboard)/agency/client/[orgId]/settings/page.tsx",
+  ]) {
+    const src = readFileSync(new URL(rel, import.meta.url), "utf8");
+    src.split("<TestChannel").slice(1).forEach((part, i) => {
+      assert.match(part.slice(0, 500), /disabledHint=/, `${rel}: TestChannel #${i + 1} has no hint`);
+    });
+  }
+});
+
+test("our own WhatsApp credentials are not shown on a customer's settings page", () => {
+  const src = readFileSync(new URL("../src/app/(dashboard)/settings/channels/page.tsx", import.meta.url), "utf8");
+
+  // resolveWaTransport returns null for the env number in production, so the card
+  // describing it must not render there.
+  assert.match(src, /const showSystemDefault = process\.env\.NODE_ENV !== "production";/);
+  assert.match(src, /\{showSystemDefault && \(/, "the env-credentials card must be behind that flag");
+
+  // Only RENDERED values matter — reading the same env to compute a boolean
+  // status is fine, and is what waConfigured does a few lines above.
+  const devCardStart = src.indexOf("{showSystemDefault && (");
+  const rendered = Array.from(src.matchAll(/<ReadOnlyField[^/]*?value=\{(env\.[A-Z_]+)\}/g));
+  assert.ok(rendered.length > 0, "the assertion below would pass vacuously");
+
+  for (const m of rendered) {
+    const name = m[1];
+    if (name === "env.RESEND_FROM_EMAIL") continue; // the address alerts come FROM — not a secret
+    assert.equal(
+      m.index! > devCardStart, true,
+      `${name} is rendered to customers, outside the development-only card`,
+    );
+  }
+  assert.equal(
+    rendered.some((m) => m[1] === "env.RESEND_API_KEY"), false,
+    "our Resend key is not the customer's to see",
+  );
+});

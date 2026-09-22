@@ -83,13 +83,21 @@ export async function sendTestMessage(
     await channel.send({
       to,
       subject: "Velolead test message",
-      body:    "✅ This is a test message from Velolead. Your channel is configured correctly.",
+      body:    "✅ Test message from Velolead. If you can read this, your leads will get answered here.",
       leadId:  "test",
       waCreds,
     });
     return { ok: true };
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Send failed — check your configuration." };
+    // The provider's own message is kept — for a test send it is the useful part
+    // ("template not approved", "number not on WhatsApp"). Only the fallback had
+    // to change: "check your configuration" told the reader nothing they could do.
+    return {
+      error:
+        err instanceof Error
+          ? err.message
+          : "Couldn't send. Check the connection above, then try again.",
+    };
   }
 }
 

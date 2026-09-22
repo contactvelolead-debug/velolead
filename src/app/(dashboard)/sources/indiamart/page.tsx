@@ -112,7 +112,7 @@ export default async function IndiaMartPage() {
           <FormField
             label="IndiaMART API key"
             htmlFor="apiKey"
-            hint="Paste the key from your IndiaMART portal — it is stored server-side only."
+            hint="Paste the key from your IndiaMART seller panel. We store it encrypted and never show it again."
           >
             <Input
               id="apiKey"

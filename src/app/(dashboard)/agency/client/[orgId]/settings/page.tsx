@@ -361,6 +361,7 @@ export default async function ClientSettingsPage({
           placeholder="919876543210"
           disabled={!connected}
           targetOrgId={clientOrg.id}
+          disabledHint="Connect this client's WhatsApp number above first — the test sends from their number."
         />
       </Card>
 

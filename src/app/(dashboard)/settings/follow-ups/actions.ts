@@ -32,7 +32,7 @@ export async function saveFollowUpConfig(
   }
 
   const parsed = schema.safeParse(input);
-  if (!parsed.success) return { error: "Invalid follow-up configuration." };
+  if (!parsed.success) return { error: "Those follow-up settings don't look right. Check the timings and message, then save again." };
 
   // Drop empty messages so the per-step Hinglish default kicks in (existing behaviour)
   const cleaned = {

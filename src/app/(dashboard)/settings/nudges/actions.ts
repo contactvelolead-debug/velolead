@@ -44,7 +44,7 @@ export async function saveNudgeConfig(
   }
 
   const parsed = schema.safeParse(input);
-  if (!parsed.success) return { error: "Invalid reminder configuration." };
+  if (!parsed.success) return { error: "Those reminder settings don't look right. Check the timings, then save again." };
 
   const { enabled, intervalMinutes, maxAttempts, quietStart, quietEnd } = parsed.data;
 

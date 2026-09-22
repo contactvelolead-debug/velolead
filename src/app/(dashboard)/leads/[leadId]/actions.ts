@@ -98,7 +98,11 @@ export async function sendMessage(
   const waPhone = lead.phone.replace(/^\+/, "").replace(/[\s\-]/g, "");
   const waId    = await sendWAText(waPhone, text, waCreds); // the owner's exact typed text
   if (!waId) {
-    return { error: "WhatsApp send failed — check WhatsApp configuration and try again." };
+    return {
+      error:
+        "WhatsApp didn't accept the message. Try once more — if it keeps failing, " +
+        "check your number under Settings → Channels.",
+    };
   }
 
   // The message is ALREADY delivered. From here nothing may report failure to the

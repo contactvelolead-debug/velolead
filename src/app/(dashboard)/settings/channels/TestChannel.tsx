@@ -13,9 +13,15 @@ interface Props {
   inputType?:  string;
   /** Set when an agency is testing one of ITS client businesses. */
   targetOrgId?: string;
+  /**
+   * What to do first, when there is nothing to test yet. This used to read
+   * "set its environment variables" — instructions for a developer, shown to a
+   * business owner who cannot act on them and has no idea what it means.
+   */
+  disabledHint?: string;
 }
 
-export function TestChannel({ channelKey, placeholder, disabled, inputType = "text", targetOrgId }: Props) {
+export function TestChannel({ channelKey, placeholder, disabled, inputType = "text", targetOrgId, disabledHint }: Props) {
   const [dest,   setDest]   = useState("");
   const [result, setResult] = useState<{ ok?: boolean; error?: string } | null>(null);
   const [isPending, start]  = useTransition();
@@ -31,8 +37,8 @@ export function TestChannel({ channelKey, placeholder, disabled, inputType = "te
 
   if (disabled) {
     return (
-      <p className="text-xs text-gray-400 italic">
-        Configure this channel (set its environment variables) to enable test sends.
+      <p className="text-xs text-gray-500">
+        {disabledHint ?? "Nothing to test yet — finish setting this up first."}
       </p>
     );
   }
