@@ -58,6 +58,13 @@ export default async function DashboardLayout({
   // On /billing the trial countdown is redundant — the page itself is the CTA.
   const trial = isBillingPage ? null : setup.trial;
 
+  // While viewing a CLIENT, this banner is about the AGENCY's own org and reads as
+  // if it were the client's ("WhatsApp isn't connected yet" on a page that is not
+  // about the agency's WhatsApp at all). Those pages carry the client's own
+  // checklist instead — see ClientSetupCard.
+  const isClientView = pathname.startsWith("/agency/client/");
+  const notice = isClientView ? null : setup.notice;
+
   return (
     <>
       {/* ── Sticky top bar ───────────────────────────────────────────────── */}
@@ -133,11 +140,11 @@ export default async function DashboardLayout({
       {/* At most one notice, the most blocking. Without this, "WhatsApp not
           connected" and "templates awaiting approval" were completely silent —
           leads arrived and nothing visibly happened. */}
-      {setup.notice && (
+      {notice && (
         <div
           className={cn(
             "border-b",
-            setup.notice.severity === "critical"
+            notice.severity === "critical"
               ? "bg-red-50 border-red-200"
               : "bg-amber-50 border-amber-200",
           )}
@@ -147,30 +154,30 @@ export default async function DashboardLayout({
               <p
                 className={cn(
                   "text-sm font-semibold",
-                  setup.notice.severity === "critical" ? "text-red-800" : "text-amber-800",
+                  notice.severity === "critical" ? "text-red-800" : "text-amber-800",
                 )}
               >
-                {setup.notice.severity === "critical" ? "⚠" : "⏳"} {setup.notice.title}
+                {notice.severity === "critical" ? "⚠" : "⏳"} {notice.title}
               </p>
               <p
                 className={cn(
                   "text-xs leading-relaxed mt-0.5",
-                  setup.notice.severity === "critical" ? "text-red-700" : "text-amber-700",
+                  notice.severity === "critical" ? "text-red-700" : "text-amber-700",
                 )}
               >
-                {setup.notice.body}
+                {notice.body}
               </p>
             </div>
             <Link
-              href={setup.notice.ctaHref}
+              href={notice.ctaHref}
               className={cn(
                 "shrink-0 px-3.5 py-1.5 text-white text-sm font-bold rounded-lg transition-colors active:scale-[.98]",
-                setup.notice.severity === "critical"
+                notice.severity === "critical"
                   ? "bg-red-500 hover:bg-red-600"
                   : "bg-amber-500 hover:bg-amber-600",
               )}
             >
-              {setup.notice.ctaLabel} →
+              {notice.ctaLabel} →
             </Link>
           </div>
         </div>

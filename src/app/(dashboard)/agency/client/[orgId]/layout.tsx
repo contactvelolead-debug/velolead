@@ -4,6 +4,7 @@
  */
 import Link from "next/link";
 import { requireAgencyAccess } from "@/auth/requireAgencyAccess";
+import { ClientSetupCard } from "./ClientSetupCard";
 
 export default async function ClientLayout({
   children,
@@ -36,6 +37,8 @@ export default async function ClientLayout({
           >Settings</Link>
         </div>
       </div>
+
+      <ClientSetupCard orgId={params.orgId} name={clientOrg.name} />
 
       {children}
     </div>

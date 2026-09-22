@@ -45,7 +45,7 @@ test("$queryRaw on the void lock is what used to fail — keep it out of the cod
   ]) {
     // Match the raw-query CALL itself, not the comment above it (which names the
     // function too — that is what made the first version of this test wrong).
-    const calls = [...src(p).matchAll(/\$(executeRaw|queryRaw)`[\s\S]{0,200}?pg_advisory_xact_lock/g)];
+    const calls = Array.from(src(p).matchAll(/\$(executeRaw|queryRaw)`[\s\S]{0,200}?pg_advisory_xact_lock/g));
     assert.ok(calls.length > 0, `${p} should take the quota lock`);
     for (const c of calls) {
       assert.equal(c[1], "executeRaw", `${p} must take the lock with $executeRaw, not $${c[1]}`);
