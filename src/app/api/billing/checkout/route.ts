@@ -100,7 +100,10 @@ export async function POST(req: NextRequest) {
   // re-reads the row and parks its own pending id — no error shown to the
   // customer. The timeouts bound the Razorpay call made inside.
   return db.$transaction(async (tx) => {
-    await tx.$queryRaw`
+    // $executeRaw, NOT $queryRaw: pg_advisory_xact_lock returns void, and Prisma
+    // cannot deserialise a void column — it throws "Failed to deserialize column of
+    // type 'void'", which turned every call here into a 500.
+    await tx.$executeRaw`
       SELECT pg_advisory_xact_lock(${QUOTA_LOCK_NAMESPACE}::int, ${orgQuotaLockKey(orgId)}::int)`;
 
     // ── What this route deliberately does NOT do ────────────────────────────

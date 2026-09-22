@@ -67,17 +67,32 @@ export async function POST(req: NextRequest) {
   // Counted, then inserted — two requests can interleave and both pass. Serialise
   // per agency so the count that decides is the one nothing else can change under
   // it. A slot is ₹2,800/month at the entry tier, so one given away is not cosmetic.
+  // The ALLOWANCE comes from the plan and cannot change in the next few
+  // milliseconds, so it is resolved BEFORE the lock. Only the count has to happen
+  // inside it. Keeping getClientUsage in there meant several queries on a second
+  // pooled connection, which blew the 5s interactive-transaction limit and made
+  // every request a 500 once the database is a region away.
+  const quota = await getClientUsage(agency.org.id);
+  if (!quota.enabled) {
+    return NextResponse.json(
+      { error: "Your plan doesn't include agency mode. Upgrade to the Agency plan to manage client businesses." },
+      { status: 403 },
+    );
+  }
+
   const created = await db.$transaction(async (tx) => {
-  await tx.$queryRaw`
+  // $executeRaw, NOT $queryRaw: pg_advisory_xact_lock returns void, and Prisma
+  // cannot deserialise a void column — it throws "Failed to deserialize column of
+  // type 'void'", which turned every call here into a 500.
+  await tx.$executeRaw`
     SELECT pg_advisory_xact_lock(${QUOTA_LOCK_NAMESPACE}::int, ${orgQuotaLockKey(agency.org.id)}::int)
   `;
 
-  const clients = await getClientUsage(agency.org.id);
-  if (!clients.enabled) {
-    return { __refusal: "Your plan doesn't include agency mode. Upgrade to the Agency plan to manage client businesses.", status: 403 } as never;
-  }
-  if (clients.full) {
-    return { __refusal: `You've used all ${clients.cap} client slots on your plan. Contact sales to add more.`, status: 403 } as never;
+  // Counted on THIS connection, inside the lock: the number that decides is one
+  // nothing else can change under it.
+  const used = await tx.organization.count({ where: { agencyId: agency.org.id } });
+  if (used >= quota.cap) {
+    return { __refusal: `You've used all ${quota.cap} client slots on your plan. Contact sales to add more.`, status: 403 } as never;
   }
 
   const client = await tx.organization.create({
@@ -91,7 +106,7 @@ export async function POST(req: NextRequest) {
   });
 
   return client;
-  });
+  }, { timeout: 15_000, maxWait: 10_000 });
 
   if ("__refusal" in (created as Record<string, unknown>)) {
     const r = created as unknown as { __refusal: string; status: number };

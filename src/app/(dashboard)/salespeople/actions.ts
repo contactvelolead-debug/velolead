@@ -57,7 +57,10 @@ export async function createInvite(email: string): Promise<{ ok?: boolean; error
   // over its plan. Serialised per org, so the count that decides is the one
   // nothing else can change under it. Same advisory-lock pattern as booking.
   const refusal = await db.$transaction(async (tx) => {
-    await tx.$queryRaw`
+    // $executeRaw, NOT $queryRaw: pg_advisory_xact_lock returns void, and Prisma
+    // cannot deserialise a void column — it throws "Failed to deserialize column of
+    // type 'void'", which turned every call here into a 500.
+    await tx.$executeRaw`
       SELECT pg_advisory_xact_lock(${QUOTA_LOCK_NAMESPACE}::int, ${orgQuotaLockKey(orgId)}::int)
     `;
 
@@ -75,7 +78,10 @@ export async function createInvite(email: string): Promise<{ ok?: boolean; error
       return "An invite for that email already exists.";
     }
     return null;
-  });
+    // The seat count runs on a second pooled connection inside this transaction,
+    // which can take longer than Prisma's 5s default once the database is a region
+    // away — and a timeout here reads to the admin as "invite failed".
+  }, { timeout: 15_000, maxWait: 10_000 });
   if (refusal) return { error: refusal };
 
   await sendInviteEmail(cleanEmail, session.org.name);
