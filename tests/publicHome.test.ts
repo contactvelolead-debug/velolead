@@ -41,3 +41,10 @@ test("the trial promised on the page is the trial the code grants", () => {
     `the page must promise a ${days}-day trial — the length the code actually grants`,
   );
 });
+
+test("an agency can start from the pricing table, not only the individual plans", () => {
+  // The agency tiers were a comparison table with no way to act on it — the one
+  // customer this product is aimed at had no button anywhere on the page.
+  const table = page.slice(page.indexOf("AGENCY.map("), page.indexOf("</table>"));
+  assert.match(table, /href="\/sign-up"/, "every agency tier row needs a way to start");
+});

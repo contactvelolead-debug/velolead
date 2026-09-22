@@ -117,9 +117,10 @@ export default async function HomePage() {
             <h3 className="mt-14 text-lg font-bold">For agencies managing client businesses</h3>
             <p className="mt-1 text-sm text-gray-600">
               One login, a separate dashboard for every client, and a lead allowance pooled across all of them.
+              {trialOpen && " Every free trial includes agency mode, so you can add client businesses while you test."}
             </p>
             <div className="mt-4 overflow-x-auto rounded-xl border border-border">
-              <table className="w-full min-w-[560px] text-sm">
+              <table className="w-full min-w-[700px] text-sm">
                 <thead className="bg-canvas text-left text-gray-500">
                   <tr>
                     <th className="px-4 py-3 font-semibold">Plan</th>
@@ -127,6 +128,7 @@ export default async function HomePage() {
                     <th className="px-4 py-3 font-semibold">Leads / month</th>
                     <th className="px-4 py-3 font-semibold">Team members</th>
                     <th className="px-4 py-3 font-semibold text-right">Price / month</th>
+                    <th className="px-4 py-3"><span className="sr-only">Start</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -137,6 +139,14 @@ export default async function HomePage() {
                       <td className="px-4 py-3">{t.leadCap.toLocaleString("en-IN")}</td>
                       <td className="px-4 py-3">{t.seats}</td>
                       <td className="px-4 py-3 text-right font-semibold">{rupees(t.monthly)}</td>
+                      <td className="px-4 py-3 text-right">
+                        <Link
+                          href="/sign-up"
+                          className="inline-flex items-center justify-center px-3 min-h-[36px] rounded-md bg-brand text-white text-xs font-bold whitespace-nowrap hover:bg-brand-dark"
+                        >
+                          {cta}
+                        </Link>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
