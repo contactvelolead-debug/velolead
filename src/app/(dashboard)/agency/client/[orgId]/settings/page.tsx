@@ -43,7 +43,10 @@ export default async function ClientSettingsPage({
   searchParams,
 }: {
   params:        { orgId: string };
-  searchParams?: { saved?: string };
+  // `error` is not optional decoration: updateOrgSettings redirects here with
+  // ?error=invalid when validation fails. This page read only `saved`, so a bad
+  // phone number produced a silent reload — no message, the typed value gone.
+  searchParams?: { saved?: string; error?: string };
 }) {
   // Re-assert access here too: the layout guards the route, this guards the data.
   const { clientOrg } = await requireAgencyAccess(params.orgId);
@@ -168,6 +171,7 @@ export default async function ClientSettingsPage({
   // Built by the one shared helper so the signed token can never be left off.
   const clientCallbackUrl = buildInboundCallbackUrl(org.ingestKey);
   const justSaved  = searchParams?.saved === "1";
+  const saveFailed = searchParams?.error === "invalid";
 
   return (
     <div className="space-y-5">
@@ -179,6 +183,17 @@ export default async function ClientSettingsPage({
       {justSaved && (
         <div className="px-4 py-3 bg-green-50 border border-green-200 rounded-xl text-sm font-semibold text-green-700">
           ✓ Saved.
+        </div>
+      )}
+
+      {saveFailed && (
+        <div className="px-4 py-3 bg-red-50 border border-red-200 rounded-xl space-y-1">
+          <p className="text-sm font-semibold text-red-800">Couldn&rsquo;t save these settings.</p>
+          <p className="text-xs text-red-700 leading-relaxed">
+            One of the fields below wasn&rsquo;t valid — most often the owner&rsquo;s WhatsApp
+            number. It needs the country code and digits only, like 919876543210, with no
+            spaces, no + and no dashes.
+          </p>
         </div>
       )}
 

@@ -20,8 +20,15 @@ export function NewClientForm() {
         body:    JSON.stringify({ name: name.trim(), language }),
       });
       if (!res.ok) {
-        const d = await res.json().catch(() => ({})) as { error?: string };
-        throw new Error(d.error ?? "Create failed");
+        // A 400 from this route carries a zod flatten() OBJECT, not a string, and
+        // `new Error(object)` renders as "[object Object]" — which is what an
+        // agency saw if the name ran past 100 characters. Only trust a string.
+        const d = await res.json().catch(() => ({})) as { error?: unknown };
+        throw new Error(
+          typeof d.error === "string"
+            ? d.error
+            : "That client couldn't be added. Check the name and try again.",
+        );
       }
       window.location.reload();
     } catch (err) {
@@ -38,6 +45,9 @@ export function NewClientForm() {
           onChange={(e) => setName(e.target.value)}
           placeholder="Client business name"
           required
+          // Matches the server's z.string().max(100) so the limit is felt while
+          // typing rather than as a rejected submit.
+          maxLength={100}
           className="flex-[2]"
         />
         <Select

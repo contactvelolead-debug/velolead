@@ -11,6 +11,7 @@
 import { db } from "@/db/prisma";
 import { emailChannel } from "@/messaging/email/resendChannel";
 import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
+import { ownerWhatsappEnvDefault, ownerAlertEmailEnvDefault } from "@/core/org/ownerEnvFallback";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
 import {
   resolveWaTransport,
@@ -63,7 +64,7 @@ export async function alertSalesperson({ leadId }: AlertPayload): Promise<void> 
   // ── 4. Try WhatsApp owner alert first ─────────────────────────────────────
   // Destination resolves from THIS lead's org first; env.OWNER_WHATSAPP_NUMBER is
   // only a last-resort default, never the primary routing target (multi-tenant).
-  const ownerPhone = resolveOwnerWhatsappNumber(lead.org.config, env.OWNER_WHATSAPP_NUMBER);
+  const ownerPhone = resolveOwnerWhatsappNumber(lead.org.config, ownerWhatsappEnvDefault());
   // The alert goes from THIS org's own WhatsApp number (env fallback in dev only),
   // never another org's identity.
   const waCreds = await getOrgWhatsAppCreds(lead.orgId);
@@ -86,7 +87,7 @@ export async function alertSalesperson({ leadId }: AlertPayload): Promise<void> 
   if (!alertedVia) {
     const rep     = lead.assignedTo;
     const admin   = rep ? null : await db.user.findFirst({ where: { orgId: lead.orgId, role: "ADMIN" }, select: { email: true, name: true } });
-    const toEmail = rep?.email || admin?.email || env.SALESPERSON_ALERT_EMAIL;
+    const toEmail = rep?.email || admin?.email || ownerAlertEmailEnvDefault();
     const toName  = rep?.name  || admin?.name  || null;
     if (!toEmail) {
       // A HOT lead the owner will never hear about. Returning with only a log line

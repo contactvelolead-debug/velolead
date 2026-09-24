@@ -17,6 +17,7 @@ import { boss, bossReady } from "@/queue/boss";
 import { JOB_NAMES, type NudgeOwnerPayload } from "@/queue/jobs";
 import { sendWhatsAppOwnerAlert, extractEnquiry } from "@/core/pipeline/alertSalesperson";
 import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
+import { ownerWhatsappEnvDefault } from "@/core/org/ownerEnvFallback";
 import { resolveNudgeConfig, isQuietHour, nextAllowedSendTime } from "@/core/org/nudgeConfig";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
 import { hasWhatsApp } from "@/messaging/whatsapp/waCreds";
@@ -75,7 +76,7 @@ export async function nudgeOwner({ leadId, attempt }: NudgeOwnerPayload): Promis
   }
 
   // ── Re-ping the owner on WhatsApp ────────────────────────────────────────
-  const ownerPhone = resolveOwnerWhatsappNumber(lead.org.config, env.OWNER_WHATSAPP_NUMBER);
+  const ownerPhone = resolveOwnerWhatsappNumber(lead.org.config, ownerWhatsappEnvDefault());
   const waCreds    = await getOrgWhatsAppCreds(lead.orgId);
   if (!ownerPhone || !hasWhatsApp(waCreds)) {
     // This ENDS the chain permanently, on a HOT lead. A log line alone left the

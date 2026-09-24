@@ -26,6 +26,7 @@ import { emailChannel } from "@/messaging/email/resendChannel";
 import { sendWAText } from "@/messaging/whatsapp/sendWaText";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
 import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
+import { ownerWhatsappEnvDefault, ownerAlertEmailEnvDefault } from "@/core/org/ownerEnvFallback";
 import { resolveBookingConfig } from "@/core/org/bookingConfig";
 import { getLeadUsage } from "@/core/billing/usage";
 import { istDayIndex, formatIstTime } from "@/core/booking/generateSlots";
@@ -148,7 +149,7 @@ export async function sendDailyAgendaForOrg(orgId: string, now = new Date()): Pr
 
   // ── 1. WhatsApp free-form ─────────────────────────────────────────────────
   let sentVia: "whatsapp" | "email" | null = null;
-  const ownerPhone = resolveOwnerWhatsappNumber(org.config, env.OWNER_WHATSAPP_NUMBER);
+  const ownerPhone = resolveOwnerWhatsappNumber(org.config, ownerWhatsappEnvDefault());
   if (ownerPhone) {
     const waCreds = await getOrgWhatsAppCreds(orgId);
     if (await sendWAText(ownerPhone, buildAgendaWhatsApp(rows, tomorrowFull, appUrl), waCreds)) {
@@ -159,7 +160,7 @@ export async function sendDailyAgendaForOrg(orgId: string, now = new Date()): Pr
   // ── 2. Email fallback ─────────────────────────────────────────────────────
   if (!sentVia) {
     const admin = await db.user.findFirst({ where: { orgId, role: "ADMIN" }, select: { email: true, name: true } });
-    const toEmail = admin?.email || env.SALESPERSON_ALERT_EMAIL;
+    const toEmail = admin?.email || ownerAlertEmailEnvDefault();
     if (toEmail) {
       try {
         await emailChannel.send({

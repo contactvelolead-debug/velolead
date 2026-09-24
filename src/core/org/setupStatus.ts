@@ -20,6 +20,7 @@ import { env } from "@/lib/env";
 import { resolveBillingState } from "@/core/billing/billingScope";
 import { bookingIntentEnabled, resolveBookingConfig } from "@/core/org/bookingConfig";
 import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
+import { ownerWhatsappEnvDefault } from "@/core/org/ownerEnvFallback";
 import { TEMPLATE_STATUS_SELF_MANAGED, TEMPLATE_STATUS_PROVISION_FAILED } from "@/messaging/whatsapp/waCreds";
 
 export type SetupSeverity = "critical" | "warning";
@@ -228,7 +229,7 @@ function resolveSetupNotice(
 
   // 4. No owner WhatsApp number → hot-lead alerts silently fall back to email,
   //    which defeats the "run it all from WhatsApp" promise.
-  const ownerPhone = resolveOwnerWhatsappNumber(orgConfig, env.OWNER_WHATSAPP_NUMBER);
+  const ownerPhone = resolveOwnerWhatsappNumber(orgConfig, ownerWhatsappEnvDefault());
   if (!ownerPhone) {
     return {
       severity: "warning",

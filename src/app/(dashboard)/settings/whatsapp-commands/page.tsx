@@ -4,6 +4,7 @@ import { PageHeader, Card, Badge } from "@/components/ui";
 import type { BadgeVariant } from "@/components/ui";
 import { db } from "@/db/prisma";
 import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
+import { ownerWhatsappEnvDefault } from "@/core/org/ownerEnvFallback";
 
 export const dynamic = "force-dynamic";
 
@@ -58,7 +59,7 @@ export default async function WhatsAppCommandsPage() {
     where:  { id: orgId },
     select: { config: true },
   });
-  const ownerSet = Boolean(resolveOwnerWhatsappNumber(org?.config ?? null, env.OWNER_WHATSAPP_NUMBER));
+  const ownerSet = Boolean(resolveOwnerWhatsappNumber(org?.config ?? null, ownerWhatsappEnvDefault()));
 
   return (
     <div className="space-y-5">

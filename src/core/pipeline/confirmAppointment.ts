@@ -32,6 +32,7 @@ import {
   type WhatsAppSendCreds,
 } from "@/messaging/whatsapp/waCreds";
 import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
+import { ownerWhatsappEnvDefault } from "@/core/org/ownerEnvFallback";
 import { boss, bossReady } from "@/queue/boss";
 import { JOB_NAMES } from "@/queue/jobs";
 import { env } from "@/lib/env";
@@ -104,7 +105,7 @@ async function notifyOwnerBooked(
   now:      Date,
   waCreds:  WhatsAppSendCreds | null,
 ): Promise<"whatsapp_text" | "template" | null> {
-  const ownerPhone = resolveOwnerWhatsappNumber(lead.org.config, env.OWNER_WHATSAPP_NUMBER);
+  const ownerPhone = resolveOwnerWhatsappNumber(lead.org.config, ownerWhatsappEnvDefault());
   if (!ownerPhone) return null;
 
   const label   = formatSlotLabelEn(slot, now);

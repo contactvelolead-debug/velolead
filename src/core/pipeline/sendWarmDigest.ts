@@ -28,6 +28,7 @@ import { emailChannel } from "@/messaging/email/resendChannel";
 import { sendWAText } from "@/messaging/whatsapp/sendWaText";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
 import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
+import { ownerWhatsappEnvDefault, ownerAlertEmailEnvDefault } from "@/core/org/ownerEnvFallback";
 import { getLeadUsage } from "@/core/billing/usage";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
@@ -161,7 +162,7 @@ export async function sendWarmDigestForOrg(orgId: string, now = new Date()): Pro
 
   // ── 1. WhatsApp free-form (works while the owner's 24h window is open) ────
   let sentVia: "whatsapp" | "email" | null = null;
-  const ownerPhone = resolveOwnerWhatsappNumber(org.config, env.OWNER_WHATSAPP_NUMBER);
+  const ownerPhone = resolveOwnerWhatsappNumber(org.config, ownerWhatsappEnvDefault());
   if (ownerPhone) {
     const waCreds = await getOrgWhatsAppCreds(orgId);
     const waId = await sendWAText(ownerPhone, buildWhatsAppBody(listed, total, appUrl), waCreds);
@@ -174,7 +175,7 @@ export async function sendWarmDigestForOrg(orgId: string, now = new Date()): Pro
       where:  { orgId, role: "ADMIN" },
       select: { email: true, name: true },
     });
-    const toEmail = admin?.email || env.SALESPERSON_ALERT_EMAIL;
+    const toEmail = admin?.email || ownerAlertEmailEnvDefault();
     if (toEmail) {
       try {
         await emailChannel.send({

@@ -28,6 +28,7 @@ import { screenInboundMessage } from "@/ai/inboundScreener";
 import { loadBusinessKnowledge } from "@/core/org/loadBusinessKnowledge";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
 import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
+import { ownerWhatsappEnvDefault } from "@/core/org/ownerEnvFallback";
 import { sendWAText } from "@/messaging/whatsapp/sendWaText";
 import { getLeadUsage } from "@/core/billing/usage";
 import { env } from "@/lib/env";
@@ -140,7 +141,7 @@ async function notifyOwnerOfNonEnquiry(
   senderName: string | null | undefined,
   text: string,
 ): Promise<void> {
-  const ownerPhone = resolveOwnerWhatsappNumber(orgConfig, env.OWNER_WHATSAPP_NUMBER);
+  const ownerPhone = resolveOwnerWhatsappNumber(orgConfig, ownerWhatsappEnvDefault());
   if (!ownerPhone) return;
 
   const waCreds = await getOrgWhatsAppCreds(orgId);
