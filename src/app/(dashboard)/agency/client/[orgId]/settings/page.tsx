@@ -175,6 +175,7 @@ export default async function ClientSettingsPage({
   const removal   = await previewRemoveClient(clientOrg.id);
   const justSaved  = searchParams?.saved === "1";
   const saveFailed = searchParams?.error === "invalid";
+  const ownerIsBusiness = searchParams?.error === "owner_is_business";
 
   return (
     <div className="space-y-5">
@@ -186,6 +187,20 @@ export default async function ClientSettingsPage({
       {justSaved && (
         <div className="px-4 py-3 bg-green-50 border border-green-200 rounded-xl text-sm font-semibold text-green-700">
           ✓ Saved.
+        </div>
+      )}
+
+      {ownerIsBusiness && (
+        <div className="px-4 py-3 bg-red-50 border border-red-200 rounded-xl space-y-1">
+          <p className="text-sm font-semibold text-red-800">
+            That is the same number their leads are messaged FROM.
+          </p>
+          <p className="text-xs text-red-700 leading-relaxed">
+            WhatsApp will not deliver a message from a number to itself, so the owner would
+            never receive a single hot-lead alert and could never reply &ldquo;won&rdquo; or
+            &ldquo;lost&rdquo;. The owner&rsquo;s alerts have to go to a different phone — usually
+            the owner&rsquo;s personal WhatsApp, while the business number stays on Gupshup.
+          </p>
         </div>
       )}
 

@@ -69,6 +69,20 @@ export default async function OrgSettingsPage({
         </div>
       )}
 
+      {searchParams?.error === "owner_is_business" && (
+        <div className="px-4 py-3 bg-red-50 border border-red-200 rounded-xl space-y-1">
+          <p className="text-sm font-semibold text-red-800">
+            That is the same number your leads are messaged from.
+          </p>
+          <p className="text-xs text-red-700 leading-relaxed">
+            WhatsApp will not deliver a message from a number to itself, so you would never
+            receive a hot-lead alert and could not reply &ldquo;won&rdquo; or &ldquo;lost&rdquo;.
+            Use a different phone here — your personal WhatsApp — and leave the business number
+            on Gupshup.
+          </p>
+        </div>
+      )}
+
       {saveFailed && (
         <div className="px-4 py-2.5 bg-red-50 border border-red-200 rounded-xl text-sm font-semibold text-red-800">
           Couldn&rsquo;t save — one of the fields wasn&rsquo;t valid. Check the phone number and try again.

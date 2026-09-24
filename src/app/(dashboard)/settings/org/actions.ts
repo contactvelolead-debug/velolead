@@ -91,6 +91,36 @@ export async function updateOrgSettings(formData: FormData): Promise<void> {
 
   if (submitted("ownerWhatsappNumber")) {
     const normalised = normalizeWaNumber(parsed.data.ownerWhatsappNumber ?? "");
+
+    // The owner number cannot BE the business number. WhatsApp will not deliver
+    // a message from a number to itself, so every hot-lead alert, every nudge
+    // and every appointment confirmation would fail — and the owner could never
+    // reply "won"/"lost" either, because messaging yourself does not produce an
+    // inbound webhook. Nothing downstream can detect this; the org simply looks
+    // configured and is silently deaf. It is an easy mistake for an agency
+    // setting up a client who only has one number, so it is refused here.
+    if (normalised) {
+      const wa = await db.whatsAppAccount.findUnique({
+        where:  { orgId },
+        select: { displayPhoneNumber: true, providerConfig: true },
+      });
+      const cfg = wa?.providerConfig && typeof wa.providerConfig === "object" && !Array.isArray(wa.providerConfig)
+        ? (wa.providerConfig as Record<string, unknown>)
+        : null;
+      const businessNumbers = [
+        wa?.displayPhoneNumber,
+        typeof cfg?.sourceNumber === "string" ? cfg.sourceNumber : null,
+      ]
+        .map((n) => normalizeWaNumber(n ?? ""))
+        .filter(Boolean);
+
+      if (businessNumbers.includes(normalised)) {
+        redirect(
+          (managed ? `/agency/client/${orgId}/settings` : "/settings/org") + "?error=owner_is_business",
+        );
+      }
+    }
+
     if (normalised) config.ownerWhatsappNumber = normalised;
     else delete config.ownerWhatsappNumber; // cleared → fall back to env default
   }

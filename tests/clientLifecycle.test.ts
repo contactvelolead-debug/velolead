@@ -104,3 +104,41 @@ test("removing a client is admin-only and cannot be aimed at your own agency", (
   // which would otherwise delete the agency account itself.
   assert.match(route, /if \(!managed \|\| orgId !== clientOrgId\)/);
 });
+
+/**
+ * A business owner who only has one phone will put that number in BOTH fields:
+ * the WhatsApp number their leads are messaged from, and the number their alerts
+ * go to. WhatsApp will not deliver a message from a number to itself, so every
+ * hot-lead alert, nudge and appointment confirmation fails, and the owner cannot
+ * reply "won"/"lost" either — messaging yourself produces no inbound webhook.
+ * Nothing downstream can detect it: the org looks fully configured and is deaf.
+ */
+test("the owner's alert number cannot be the business's own sending number", () => {
+  const actions = readFileSync(
+    new URL("../src/app/(dashboard)/settings/org/actions.ts", import.meta.url), "utf8",
+  );
+
+  // Both shapes a business number is stored in must be compared.
+  assert.match(actions, /displayPhoneNumber: true, providerConfig: true/);
+  assert.match(actions, /typeof cfg\?\.sourceNumber === "string"/);
+  assert.match(actions, /businessNumbers\.includes\(normalised\)/);
+  assert.match(actions, /\?error=owner_is_business/);
+
+  // Compared AFTER normalisation, or "+91 98765 43210" would slip past
+  // "919876543210" and reintroduce the exact failure.
+  const normalised = actions.indexOf("const normalised = normalizeWaNumber");
+  const compare    = actions.indexOf("businessNumbers.includes(normalised)");
+  assert.ok(normalised > 0 && compare > normalised);
+  assert.match(actions, /\.map\(\(n\) => normalizeWaNumber\(n \?\? ""\)\)/);
+});
+
+test("both settings pages explain that refusal instead of failing silently", () => {
+  for (const rel of [
+    "../src/app/(dashboard)/settings/org/page.tsx",
+    "../src/app/(dashboard)/agency/client/[orgId]/settings/page.tsx",
+  ]) {
+    const page = readFileSync(new URL(rel, import.meta.url), "utf8");
+    assert.match(page, /owner_is_business/, `${rel} must surface the reason`);
+    assert.match(page, /from a number to itself/, `${rel} must say why`);
+  }
+});
