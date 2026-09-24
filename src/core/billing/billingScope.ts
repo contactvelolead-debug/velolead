@@ -29,6 +29,7 @@
  */
 import type { PrismaClient, SubscriptionStatus } from "@prisma/client";
 import { db } from "@/db/prisma";
+import { ACTIVE_CLIENT } from "@/core/org/clientLifecycle";
 import { hasAccess } from "@/billing/plans";
 
 export interface BillingScope {
@@ -80,8 +81,11 @@ export async function resolveBillingScope(
 
   const billingOrgId = isAgency ? org.id : org.agencyId!;
 
+  // Archived clients are out of scope on purpose: they no longer occupy a paid
+  // slot, and their old leads must stop counting against the pooled monthly
+  // allowance the agency is still paying for.
   const clients = await client.organization.findMany({
-    where:  { agencyId: billingOrgId },
+    where:  { agencyId: billingOrgId, ...ACTIVE_CLIENT },
     select: { id: true },
   });
 

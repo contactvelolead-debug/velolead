@@ -29,6 +29,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { handleInboundMessage } from "@/core/leads/handleInboundMessage";
+import { ACTIVE_CLIENT } from "@/core/org/clientLifecycle";
 import { resolveOrgByBusinessNumberKey } from "@/core/org/resolveOrg";
 import { db } from "@/db/prisma";
 import { rateLimit, clientIp } from "@/lib/rateLimit";
@@ -85,8 +86,9 @@ export async function handleGupshupInbound(
   }
 
   // 3. The ingest key names the org. An unknown key is rejected outright.
-  const org = await db.organization.findUnique({
-    where:  { ingestKey },
+  const org = await db.organization.findFirst({
+    // An archived client accepts nothing further — see clientLifecycle.
+    where:  { ingestKey, ...ACTIVE_CLIENT },
     select: { id: true, whatsappAccount: { select: { phoneNumberId: true } } },
   });
   if (!org) {

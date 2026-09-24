@@ -104,8 +104,8 @@ test("B6 [read]: the agency's per-client pages go through requireAgencyAccess", 
   }
   // And that guard proves the link with agencyId on the query.
   const guard = src("../src/auth/requireAgencyAccess.ts");
-  assert.match(guard, /where:\s*\{ id: clientOrgId, agencyId: agencyOrgId \}/,
-    "the client must be looked up as a child of THIS agency");
+  assert.match(guard, /where:\s*\{ id: clientOrgId, agencyId: agencyOrgId, \.\.\.ACTIVE_CLIENT \}/,
+    "the client must be looked up as a child of THIS agency, and one it still has");
 });
 
 // ── The callback URL shown for a client is the CLIENT's key ─────────────────

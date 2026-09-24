@@ -29,6 +29,8 @@ import { resolveBookingConfig, bookingIntentEnabled } from "@/core/org/bookingCo
 import { Card, PageHeader, FormField, Input, Textarea, Toggle, Button, CopyField } from "@/components/ui";
 import { env } from "@/lib/env";
 import { RotateKeyButton } from "@/app/(dashboard)/settings/org/RotateKeyButton";
+import { RemoveClientButton } from "../RemoveClientButton";
+import { previewRemoveClient } from "@/core/org/clientLifecycle";
 
 export const dynamic = "force-dynamic";
 
@@ -170,6 +172,7 @@ export default async function ClientSettingsPage({
   // the agency silently skips the one step whose absence loses every reply.
   // Built by the one shared helper so the signed token can never be left off.
   const clientCallbackUrl = buildInboundCallbackUrl(org.ingestKey);
+  const removal   = await previewRemoveClient(clientOrg.id);
   const justSaved  = searchParams?.saved === "1";
   const saveFailed = searchParams?.error === "invalid";
 
@@ -480,6 +483,23 @@ export default async function ClientSettingsPage({
             with the new ones straight away — until they are, their leads stop arriving.
           </p>
           <RotateKeyButton currentKey={org.ingestKey} targetOrgId={clientOrg.id} />
+        </Card>
+      )}
+
+      {/* A client slot is what the agency pays for, and nothing here could ever
+          give one back — a churned client, or a duplicate created while testing,
+          held its slot for the life of the account. */}
+      {isAdmin && (
+        <Card className="space-y-2 border-red-200">
+          <p className="font-semibold text-sm text-ink">
+            {removal.hasHistory ? "Remove this client" : "Delete this client"}
+          </p>
+          <RemoveClientButton
+            clientOrgId={clientOrg.id}
+            name={clientOrg.name}
+            leads={removal.leads}
+            hasHistory={removal.hasHistory}
+          />
         </Card>
       )}
     </div>

@@ -47,7 +47,9 @@ test("with no secret configured, no callback verifies (fail closed)", () => {
 test("the Gupshup webhook checks the token before touching the database", () => {
   const r = src("../src/sources/whatsapp/gupshupInbound.ts");
   const verify = r.indexOf("verifyGupshupCallbackToken(ingestKey, token)");
-  const lookup = r.indexOf("db.organization.findUnique");
+  // findFirst since archived clients must resolve to nothing — the ORDER is
+  // what this test is about, not which finder is used.
+  const lookup = r.indexOf("db.organization.findFirst");
   assert.ok(verify > 0 && lookup > 0 && verify < lookup, "token check must precede the org lookup");
   assert.match(r, /app \?\? org\.whatsappAccount\?\.phoneNumberId/,
     "a missing app name falls back to THIS org's own key, never to no key");

@@ -13,6 +13,7 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "./currentUser";
 import { db } from "@/db/prisma";
+import { ACTIVE_CLIENT } from "@/core/org/clientLifecycle";
 
 export interface AgencySession {
   agencyOrgId: string;
@@ -37,7 +38,10 @@ export async function requireAgencyAccess(
     db.organization.findFirst({
       // agencyId = agencyOrgId is the isolation guarantee —
       // this query will return null for any org that isn't our client
-      where:  { id: clientOrgId, agencyId: agencyOrgId },
+      // ACTIVE_CLIENT keeps an archived client unreachable by URL too. Without
+      // it the agency could still open, configure and test a business it has
+      // already removed, and whose slot has been given back.
+      where:  { id: clientOrgId, agencyId: agencyOrgId, ...ACTIVE_CLIENT },
       select: { id: true, name: true, language: true, ingestKey: true },
     }),
   ]);

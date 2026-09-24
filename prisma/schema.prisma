@@ -29,6 +29,10 @@ model Organization {
   // (and there is no ACTIVE paid subscription) the org has full access, capped at
   // Starter limits. NULL on orgs that never had a trial (e.g. invited teammates).
   trialEndsAt DateTime?
+  // Set when an AGENCY removes a client that has lead history. The row and its
+  // leads stay; the org leaves the agency's billing scope, vanishes from the
+  // client list, and its ingestKey stops accepting inbound leads. NULL = active.
+  archivedAt DateTime?
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
 
@@ -47,6 +51,7 @@ model Organization {
   clients      Organization[] @relation("AgencyClients")
 
   @@index([agencyId])
+  @@index([agencyId, archivedAt])
 }
 
 // ── Offering ───────────────────────────────────────────────────────────────────

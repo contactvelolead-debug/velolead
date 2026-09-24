@@ -11,6 +11,10 @@ import { z } from "zod";
 import { getCurrentUser } from "@/auth/currentUser";
 import { getClientUsage } from "@/core/billing/usage";
 import { db } from "@/db/prisma";
+import { ACTIVE_CLIENT, removeClient } from "@/core/org/clientLifecycle";
+import { requireManagedOrg, ManagedOrgAccessError } from "@/auth/requireManagedOrg";
+import { AdminRequiredError } from "@/auth/requireAdmin";
+import { revalidatePath } from "next/cache";
 import { QUOTA_LOCK_NAMESPACE, orgQuotaLockKey } from "@/queue/withCronLock";
 
 export const dynamic = "force-dynamic";
@@ -30,7 +34,7 @@ export async function GET() {
   if (!agency) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const clients = await db.organization.findMany({
-    where:   { agencyId: agency.org.id },
+    where:   { agencyId: agency.org.id, ...ACTIVE_CLIENT },
     select:  {
       id: true, name: true, language: true, createdAt: true,
       _count: { select: { leads: true } },
@@ -90,7 +94,7 @@ export async function POST(req: NextRequest) {
 
   // Counted on THIS connection, inside the lock: the number that decides is one
   // nothing else can change under it.
-  const used = await tx.organization.count({ where: { agencyId: agency.org.id } });
+  const used = await tx.organization.count({ where: { agencyId: agency.org.id, ...ACTIVE_CLIENT } });
   if (used >= quota.cap) {
     return { __refusal: `You've used all ${quota.cap} client slots on your plan. Contact sales to add more.`, status: 403 } as never;
   }
@@ -114,4 +118,47 @@ export async function POST(req: NextRequest) {
   }
 
   return NextResponse.json(created, { status: 201 });
+}
+
+/**
+ * DELETE /api/agency/clients?clientOrgId=…  — remove a client from this agency.
+ *
+ * Client slots are what the agency pays for and nothing could give one back, so
+ * a churned client or a duplicate made while testing held its slot for the life
+ * of the account. requireManagedOrg proves the agency→client link exactly as
+ * every other cross-org write here does; a forged id matches no row.
+ *
+ * ADMIN-only for the same reason creating one is: it changes what the agency is
+ * paying for, and it is not reversible from the UI.
+ */
+export async function DELETE(req: NextRequest) {
+  const clientOrgId = req.nextUrl.searchParams.get("clientOrgId");
+  if (!clientOrgId) {
+    return NextResponse.json({ error: "Which client?" }, { status: 400 });
+  }
+
+  let orgId: string;
+  let managed = false;
+  try {
+    ({ orgId, managed } = await requireManagedOrg(clientOrgId));
+  } catch (err) {
+    if (err instanceof AdminRequiredError)    return NextResponse.json({ error: "Only an admin can remove a client business." }, { status: 403 });
+    if (err instanceof ManagedOrgAccessError) return NextResponse.json({ error: "That business isn't yours to manage." }, { status: 403 });
+    throw err;
+  }
+
+  // requireManagedOrg returns the caller's OWN org when the target is their own
+  // id. Removing yourself is not what this endpoint is for, and would delete the
+  // agency account itself.
+  if (!managed || orgId !== clientOrgId) {
+    return NextResponse.json({ error: "That business isn't one of your clients." }, { status: 403 });
+  }
+
+  const outcome = await db.$transaction((tx) => removeClient(clientOrgId, tx), {
+    timeout: 15_000,
+    maxWait: 10_000,
+  });
+
+  revalidatePath("/agency");
+  return NextResponse.json(outcome);
 }

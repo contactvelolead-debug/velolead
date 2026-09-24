@@ -14,6 +14,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "crypto";
 import { db } from "@/db/prisma";
+import { ACTIVE_CLIENT } from "@/core/org/clientLifecycle";
 import { ingestLead } from "@/core/leads/ingestLead";
 import { parseLeadEmail, normalizeEmailLead } from "@/sources/email/emailLeadSource";
 import { detectFacebook } from "@/sources/email/detectFacebook";
@@ -59,8 +60,9 @@ export async function processLeadEmail(req: NextRequest, email: InboundLeadEmail
     }
 
     // 2. Resolve org from the ingest key — fail closed, NEVER guess across orgs.
-    const org = await db.organization.findUnique({
-      where:  { ingestKey },
+    const org = await db.organization.findFirst({
+      // An archived client accepts nothing further — see clientLifecycle.
+      where:  { ingestKey, ...ACTIVE_CLIENT },
       select: { id: true },
     });
     if (!org) {

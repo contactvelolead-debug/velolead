@@ -18,6 +18,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { db } from "@/db/prisma";
+import { ACTIVE_CLIENT } from "@/core/org/clientLifecycle";
 import { ingestLead } from "@/core/leads/ingestLead";
 import { googleLeadSchema, normalizeGoogleLead } from "@/sources/google/googleAdsSource";
 import { rateLimit, clientIp } from "@/lib/rateLimit";
@@ -45,8 +46,9 @@ export async function POST(
   }
 
   // 1. Resolve org from the ingest key — never from the body
-  const org = await db.organization.findUnique({
-    where:  { ingestKey: params.ingestKey },
+  const org = await db.organization.findFirst({
+    // An archived client accepts nothing further — see clientLifecycle.
+    where:  { ingestKey: params.ingestKey, ...ACTIVE_CLIENT },
     select: { id: true },
   });
   if (!org) {

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireOrg } from "@/auth/requireOrg";
 import { db } from "@/db/prisma";
 import { getClientUsage } from "@/core/billing/usage";
+import { ACTIVE_CLIENT } from "@/core/org/clientLifecycle";
 import { NewClientForm } from "./NewClientForm";
 import { PageHeader, Card, StatCard, EmptyState, Badge } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -65,8 +66,11 @@ export default async function AgencyPage() {
   const month = currentMonth();
   const { from, to } = monthRange(month);
 
+  // Archived clients are gone from here by design — the slot is free and the
+  // agency has said they are no longer a client. Their leads are still in the
+  // database, they simply stop appearing as something to manage.
   const clients = await db.organization.findMany({
-    where:   { agencyId: orgId },
+    where:   { agencyId: orgId, ...ACTIVE_CLIENT },
     select:  { id: true, name: true, language: true },
     orderBy: { name: "asc" },
   });

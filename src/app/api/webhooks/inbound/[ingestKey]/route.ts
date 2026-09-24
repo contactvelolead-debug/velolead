@@ -15,6 +15,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { db } from "@/db/prisma";
+import { ACTIVE_CLIENT } from "@/core/org/clientLifecycle";
 import { websiteFormSource } from "@/sources/website/websiteFormSource";
 import { ingestLead } from "@/core/leads/ingestLead";
 import type { NormalizedLead } from "@/sources/LeadSource";
@@ -52,8 +53,11 @@ export async function POST(
   }
 
   // 1. Resolve org from ingest key
-  const org = await db.organization.findUnique({
-    where:  { ingestKey: params.ingestKey },
+  // findFirst, not findUnique: an ARCHIVED client must stop accepting leads.
+  // Its website form would otherwise keep filing enquiries into an account
+  // nobody is watching, and bill the agency for each one.
+  const org = await db.organization.findFirst({
+    where:  { ingestKey: params.ingestKey, ...ACTIVE_CLIENT },
     select: { id: true },
   });
   if (!org) {
