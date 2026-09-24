@@ -7,6 +7,7 @@ import { db } from "@/db/prisma";
 import { resolveBillingState } from "@/core/billing/billingScope";
 import { getOrgSetupStatus } from "@/core/org/setupStatus";
 import { cn } from "@/lib/cn";
+import { SetupNotice } from "./SetupNotice";
 
 const NAV_LINKS = [
   { href: "/insights",        label: "Dashboard"},
@@ -58,12 +59,10 @@ export default async function DashboardLayout({
   // On /billing the trial countdown is redundant — the page itself is the CTA.
   const trial = isBillingPage ? null : setup.trial;
 
-  // While viewing a CLIENT, this banner is about the AGENCY's own org and reads as
-  // if it were the client's ("WhatsApp isn't connected yet" on a page that is not
-  // about the agency's WhatsApp at all). Those pages carry the client's own
-  // checklist instead — see ClientSetupCard.
-  const isClientView = pathname.startsWith("/agency/client/");
-  const notice = isClientView ? null : setup.notice;
+  // Suppressing the agency's own banner on a client page is decided INSIDE
+  // SetupNotice, from usePathname(). It cannot be decided here: this layout is
+  // shared by /agency and /agency/client/…, so a click between them reuses the
+  // cached layout and `pathname` stays whatever it was on first render.
 
   return (
     <>
@@ -140,48 +139,7 @@ export default async function DashboardLayout({
       {/* At most one notice, the most blocking. Without this, "WhatsApp not
           connected" and "templates awaiting approval" were completely silent —
           leads arrived and nothing visibly happened. */}
-      {notice && (
-        <div
-          className={cn(
-            "border-b",
-            notice.severity === "critical"
-              ? "bg-red-50 border-red-200"
-              : "bg-amber-50 border-amber-200",
-          )}
-        >
-          <div className="max-w-3xl mx-auto px-4 py-2.5 flex items-center justify-between gap-4">
-            <div className="min-w-0">
-              <p
-                className={cn(
-                  "text-sm font-semibold",
-                  notice.severity === "critical" ? "text-red-800" : "text-amber-800",
-                )}
-              >
-                {notice.severity === "critical" ? "⚠" : "⏳"} {notice.title}
-              </p>
-              <p
-                className={cn(
-                  "text-xs leading-relaxed mt-0.5",
-                  notice.severity === "critical" ? "text-red-700" : "text-amber-700",
-                )}
-              >
-                {notice.body}
-              </p>
-            </div>
-            <Link
-              href={notice.ctaHref}
-              className={cn(
-                "shrink-0 px-3.5 py-1.5 text-white text-sm font-bold rounded-lg transition-colors active:scale-[.98]",
-                notice.severity === "critical"
-                  ? "bg-red-500 hover:bg-red-600"
-                  : "bg-amber-500 hover:bg-amber-600",
-              )}
-            >
-              {notice.ctaLabel} →
-            </Link>
-          </div>
-        </div>
-      )}
+      <SetupNotice notice={setup.notice} />
 
       {/* ── Trial countdown ──────────────────────────────────────────────── */}
       {/* The trial used to end with no warning and hard-redirect to /billing. */}

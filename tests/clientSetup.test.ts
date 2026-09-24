@@ -60,13 +60,22 @@ test("every client tab shows the checklist, and the agency's own banner is hidde
   const clientLayout = src("../src/app/(dashboard)/agency/client/[orgId]/layout.tsx");
   assert.match(clientLayout, /<ClientSetupCard orgId=\{params\.orgId\} name=\{clientOrg\.name\} \/>/);
 
+  // The suppression MUST live in a client component. This layout is shared by
+  // /agency and /agency/client/…, so deciding it from the server pathname was
+  // right on a fresh load and wrong on every click: the cached layout kept the
+  // pathname it first rendered under, and "View →" carried the agency's own
+  // "WhatsApp isn't connected yet" onto the client page.
   const dashLayout = src("../src/app/(dashboard)/layout.tsx");
-  assert.match(dashLayout, /const isClientView = pathname\.startsWith\("\/agency\/client\/"\);/);
-  assert.match(dashLayout, /const notice = isClientView \? null : setup\.notice;/);
+  assert.match(dashLayout, /<SetupNotice notice=\{setup\.notice\} \/>/);
   assert.equal(
-    /\{setup\.notice &&/.test(dashLayout), false,
-    "the banner must render the suppressed value, not the raw notice",
+    /const isClientView = pathname\.startsWith/.test(dashLayout), false,
+    "a cached layout's pathname cannot decide this",
   );
+
+  const banner = src("../src/app/(dashboard)/SetupNotice.tsx");
+  assert.match(banner, /^"use client";/);
+  assert.match(banner, /const pathname = usePathname\(\);/);
+  assert.match(banner, /if \(pathname\.startsWith\("\/agency\/client\/"\)\) return null;/);
 });
 
 /**
