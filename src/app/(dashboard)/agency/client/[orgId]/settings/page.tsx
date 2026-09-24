@@ -156,6 +156,12 @@ export default async function ClientSettingsPage({
   };
 
   const webhookUrl = `${env.NEXT_PUBLIC_APP_URL}/api/webhooks/inbound/${org.ingestKey}`;
+  // The two pieces of the website form, exactly as /sources/website gives them to
+  // an org for itself. The agency had only the raw webhook URL — which that page
+  // labels "Advanced — for developers only" — so the ONE route most of their
+  // clients actually need was missing from the agency flow entirely.
+  const widgetDiv    = `<div data-velolead-form></div>`;
+  const widgetScript = `<script src="${env.NEXT_PUBLIC_APP_URL}/api/widget/${org.ingestKey}"></script>`;
   // The CLIENT's own Gupshup callback URL. Without passing this through, the
   // finish-setup checklist on an agency-managed client has nothing to copy and
   // the agency silently skips the one step whose absence loses every reply.
@@ -350,11 +356,12 @@ export default async function ClientSettingsPage({
         <BookingForm initial={bookingInitial} targetOrgId={clientOrg.id} />
       </div>
 
-      {/* ── Test + intake endpoint ────────────────────────────────────────── */}
+      {/* ── Test send ─────────────────────────────────────────────────────── */}
       <Card className="space-y-3">
         <p className="font-semibold text-sm text-ink">Send a test message</p>
-        <p className="text-xs text-gray-500">
-          Sends from this client&apos;s connected number — the fastest way to prove the setup works.
+        <p className="text-xs text-gray-500 leading-relaxed">
+          Put your own WhatsApp number in and press send. If it arrives, {clientOrg.name}&apos;s
+          number is working and their leads will be answered. Nothing is saved as a lead.
         </p>
         <TestChannel
           channelKey="whatsapp"
@@ -365,12 +372,78 @@ export default async function ClientSettingsPage({
         />
       </Card>
 
-      <Card className="space-y-2">
-        <p className="font-semibold text-sm text-ink">This client&apos;s lead intake URL</p>
-        <p className="text-xs text-gray-500">
-          Point their website form or Zapier here. Leads land in this client&apos;s dashboard only.
-        </p>
-        <CopyField value={webhookUrl} />
+      {/* ── Where this client's leads come FROM ───────────────────────────────
+          This was one line and a raw URL: "Point their website form or Zapier
+          here." An agency owner who has never wired a webhook cannot act on
+          that, and the website snippet — the route most of their clients will
+          actually use — was not offered here at all. */}
+      <Card className="space-y-4">
+        <div>
+          <p className="font-semibold text-sm text-ink">Getting leads into this account</p>
+          <p className="text-xs text-gray-500 leading-relaxed mt-0.5">
+            Velolead can only answer leads it receives. Set up whichever of these three
+            match {clientOrg.name} — more than one is fine.
+          </p>
+        </div>
+
+        {/* A — their own WhatsApp number. Already live; nothing to do. */}
+        <div className="border border-border rounded-lg p-3.5 space-y-1">
+          <div className="flex items-baseline gap-2 flex-wrap">
+            <p className="text-sm font-semibold text-ink">Someone messages their WhatsApp</p>
+            <span className={"text-[10px] font-bold uppercase tracking-wider " + (connected ? "text-valid" : "text-gray-400")}>
+              {connected ? "✓ Already working" : "Needs the number connected"}
+            </span>
+          </div>
+          <p className="text-xs text-gray-500 leading-relaxed">
+            {connected
+              ? "Nothing to set up. Anyone who messages their number becomes a lead and gets a reply."
+              : "Connect their WhatsApp number above and this starts working on its own."}
+          </p>
+        </div>
+
+        {/* B — the website form. The common case, and it was missing here. */}
+        <div className="border border-border rounded-lg p-3.5 space-y-3">
+          <div>
+            <p className="text-sm font-semibold text-ink">They have a website</p>
+            <p className="text-xs text-gray-500 leading-relaxed mt-0.5">
+              This puts a contact form on it. Send both lines below to whoever looks after their
+              website — on WordPress, Wix or Shopify they go into the &ldquo;custom HTML&rdquo;
+              or &ldquo;embed code&rdquo; box. Five-minute job, done once.
+            </p>
+          </div>
+
+          <div className="space-y-1">
+            <p className="text-xs font-semibold text-ink">1. Where the form should appear on the page</p>
+            <CopyField value={widgetDiv} display={widgetDiv} />
+          </div>
+
+          <div className="space-y-1">
+            <p className="text-xs font-semibold text-ink">
+              2. Just before <code className="text-[11px]">&lt;/body&gt;</code> on that page
+            </p>
+            <CopyField value={widgetScript} display={widgetScript} />
+          </div>
+
+          <p className="text-xs text-gray-500 leading-relaxed">
+            Every enquiry then lands in {clientOrg.name}&apos;s dashboard — not yours, not another
+            client&apos;s — and is answered on WhatsApp within a minute.
+          </p>
+        </div>
+
+        {/* C — the raw endpoint, honestly labelled as the technical one. */}
+        <details className="border border-border rounded-lg p-3.5">
+          <summary className="text-sm font-semibold text-ink cursor-pointer">
+            They use IndiaMART, Zapier, or their own software
+          </summary>
+          <div className="space-y-2 pt-3">
+            <p className="text-xs text-gray-500 leading-relaxed">
+              This one needs a technical person. Give them the address below and ask them to send
+              each new lead&apos;s name, phone, email and message to it. Anything that can
+              &ldquo;post to a webhook&rdquo; will work.
+            </p>
+            <CopyField value={webhookUrl} mono />
+          </div>
+        </details>
       </Card>
 
       {/* Rotation has to live HERE. A client org has no users of its own, so
@@ -380,11 +453,16 @@ export default async function ClientSettingsPage({
           leaked one stayed leaked for the life of the account. */}
       {isAdmin && (
         <Card className="space-y-2">
-          <p className="font-semibold text-sm text-ink">This client&apos;s ingest key</p>
-          <p className="text-xs text-gray-500">
-            It authenticates the URLs above. Rotate it if it has been shared by mistake —
-            then re-paste the new URLs into their website form and their Gupshup webhook,
-            because the old ones stop working immediately.
+          <p className="font-semibold text-sm text-ink">Reset this client&apos;s links</p>
+          <p className="text-xs text-gray-500 leading-relaxed">
+            Every address above ends in the same long code. Anyone who has that code can send
+            leads into {clientOrg.name}&apos;s account — so if it has gone somewhere it should
+            not have, replace it here.
+          </p>
+          <p className="text-xs text-gray-500 leading-relaxed">
+            <b className="text-ink">Only do this if you have to.</b> The old addresses stop working
+            the moment you press it. Their website form and their Gupshup webhook must be updated
+            with the new ones straight away — until they are, their leads stop arriving.
           </p>
           <RotateKeyButton currentKey={org.ingestKey} targetOrgId={clientOrg.id} />
         </Card>

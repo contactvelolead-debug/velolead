@@ -68,3 +68,34 @@ test("every client tab shows the checklist, and the agency's own banner is hidde
     "the banner must render the suppressed value, not the raw notice",
   );
 });
+
+/**
+ * The bottom of the client Settings tab offered one raw webhook URL and the line
+ * "Point their website form or Zapier here." The org's OWN copy of that same URL
+ * is labelled "Advanced — for developers only" on /sources/website, and that page
+ * also hands over the two-line embed snippet. The agency got the developer half
+ * and not the half most of their clients need.
+ */
+test("an agency is given the website snippet, not just the developer endpoint", () => {
+  const page = src("../src/app/(dashboard)/agency/client/[orgId]/settings/page.tsx");
+
+  assert.match(page, /const widgetDiv\s+= `<div data-velolead-form><\/div>`;/);
+  assert.match(page, /const widgetScript = `<script src="\$\{env\.NEXT_PUBLIC_APP_URL\}\/api\/widget\/\$\{org\.ingestKey\}"><\/script>`;/);
+  assert.match(page, /<CopyField value=\{widgetDiv\} display=\{widgetDiv\} \/>/);
+  assert.match(page, /<CopyField value=\{widgetScript\} display=\{widgetScript\} \/>/);
+
+  // The raw endpoint stays available, but folded away and named for who it is for.
+  const details = page.slice(page.indexOf("<details"), page.indexOf("</details>"));
+  assert.ok(details.includes("<CopyField value={webhookUrl}"), "the raw URL belongs inside the details block");
+  assert.match(details, /needs a technical person/);
+});
+
+test("the agency cards do not name a credential the reader has never heard of", () => {
+  const page = src("../src/app/(dashboard)/agency/client/[orgId]/settings/page.tsx");
+  for (const jargon of ["ingest key", "lead intake URL", "It authenticates"]) {
+    assert.equal(page.includes(jargon), false, `"${jargon}" is our word, not the reader's`);
+  }
+  // Rotating breaks live links, so the consequence has to be on the button's card.
+  assert.match(page, /Only do this if you have to/);
+  assert.match(page, /their leads stop arriving/);
+});
