@@ -103,3 +103,39 @@ test("our own WhatsApp credentials are not shown on a customer's settings page",
     "our Resend key is not the customer's to see",
   );
 });
+
+/**
+ * A new account's first screen was four charts each saying it had no data, under
+ * a header promising "how your leads performed over the last 30 days", with two
+ * full-card warnings stacked above them and a nav wrapped onto two ragged rows.
+ * Everything on it was accurate and the whole thing read as a broken product —
+ * which matters, because this is the screen an agency is shown first.
+ */
+test("a brand-new account is told what to do, not four times that it has nothing", () => {
+  const page = readFileSync(new URL("../src/app/(dashboard)/insights/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /const firstRun = stats30\.leadCount === 0 && setup\.missing > 0;/);
+  assert.match(page, /if \(firstRun\) \{/, "the empty charts must be replaced, not decorated");
+  assert.match(page, /getClientSetupChecklist\(orgId, undefined, "self"\)/,
+    "it must reuse the same six checks the agency sees, so they cannot disagree");
+  assert.match(page, /Set up \u2192|Set up →/, "each unfinished item links to where it is done");
+});
+
+test("the nav fits one row, and Billing is still reachable", () => {
+  const layout = readFileSync(new URL("../src/app/(dashboard)/layout.tsx", import.meta.url), "utf8");
+
+  assert.equal(
+    /flex-wrap[^"]*"\s*>\s*\{NAV_LINKS/.test(layout), false,
+    "wrapping onto two rows is what made the header look unfinished",
+  );
+  assert.match(layout, /<NavMore links=\{NAV_MORE\} \/>/);
+
+  // Billing disappeared once before, in the horizontally-scrolling version — a
+  // customer who cannot reach Billing cannot subscribe.
+  const more = layout.slice(layout.indexOf("const NAV_MORE"), layout.indexOf("] as const;", layout.indexOf("const NAV_MORE")));
+  assert.match(more, /href: "\/billing"/, "Billing must be in the overflow menu");
+
+  const menu = readFileSync(new URL("../src/app/(dashboard)/NavMore.tsx", import.meta.url), "utf8");
+  assert.match(menu, /e\.key === "Escape"/, "a menu must be dismissable");
+  assert.match(menu, /useEffect\(\(\) => \{ setOpen\(false\); \}, \[pathname\]\);/,
+    "client-side navigation never unmounts this, so it must close itself");
+});

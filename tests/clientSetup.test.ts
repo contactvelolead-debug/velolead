@@ -60,22 +60,23 @@ test("every client tab shows the checklist, and the agency's own banner is hidde
   const clientLayout = src("../src/app/(dashboard)/agency/client/[orgId]/layout.tsx");
   assert.match(clientLayout, /<ClientSetupCard orgId=\{params\.orgId\} name=\{clientOrg\.name\} \/>/);
 
-  // The suppression MUST live in a client component. This layout is shared by
-  // /agency and /agency/client/…, so deciding it from the server pathname was
-  // right on a fresh load and wrong on every click: the cached layout kept the
-  // pathname it first rendered under, and "View →" carried the agency's own
-  // "WhatsApp isn't connected yet" onto the client page.
+  // The suppression MUST live in a client component. The dashboard layout is
+  // shared by /agency and /agency/client/…, so deciding it from the server
+  // pathname was right on a fresh load and wrong on every click: the cached
+  // layout kept the pathname it first rendered under, and "View →" carried the
+  // agency's own "WhatsApp isn't connected yet" onto the client page.
   const dashLayout = src("../src/app/(dashboard)/layout.tsx");
-  assert.match(dashLayout, /<SetupNotice notice=\{setup\.notice\} \/>/);
+  assert.match(dashLayout, /hideOnClientView: true,/, "the agency's own notice is flagged");
   assert.equal(
     /const isClientView = pathname\.startsWith/.test(dashLayout), false,
     "a cached layout's pathname cannot decide this",
   );
 
-  const banner = src("../src/app/(dashboard)/SetupNotice.tsx");
-  assert.match(banner, /^"use client";/);
-  assert.match(banner, /const pathname = usePathname\(\);/);
-  assert.match(banner, /if \(pathname\.startsWith\("\/agency\/client\/"\)\) return null;/);
+  const bar = src("../src/app/(dashboard)/NoticeBar.tsx");
+  assert.match(bar, /^"use client";/);
+  assert.match(bar, /const pathname = usePathname\(\);/);
+  assert.match(bar, /pathname\.startsWith\("\/agency\/client\/"\)/);
+  assert.match(bar, /n\.hideOnClientView && isClientView/, "only the flagged notice is suppressed");
 });
 
 /**

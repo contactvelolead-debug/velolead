@@ -13,6 +13,8 @@ import { db } from "@/db/prisma";
 export interface ChecklistItem {
   key:   string;
   label: string;
+  /** Where this is done, so the first-run card can link straight to it. */
+  href:  string;
   /** Why it matters, in the words the agency would explain it to their client. */
   why:   string;
   done:  boolean;
@@ -29,10 +31,21 @@ function str(v: unknown): string {
   return typeof v === "string" ? v.trim() : "";
 }
 
+/**
+ * Whose setup this is. The same six checks answer both questions, but not in the
+ * same words: an agency reads about "this client's WhatsApp number", an owner
+ * reads about "your WhatsApp number". Sharing the checks and splitting only the
+ * wording keeps the dashboard's first-run state from drifting out of agreement
+ * with the agency's client card about what "set up" means.
+ */
+export type ChecklistVoice = "client" | "self";
+
 export async function getClientSetupChecklist(
   orgId: string,
   client: Reader = db,
+  voice: ChecklistVoice = "client",
 ): Promise<ClientSetupChecklist> {
+  const self = voice === "self";
   const [org, offerings, sources] = await Promise.all([
     client.organization.findUnique({
       where:  { id: orgId },
@@ -49,38 +62,50 @@ export async function getClientSetupChecklist(
   const items: ChecklistItem[] = [
     {
       key:   "whatsapp",
-      label: "Connect this client's WhatsApp number",
-      why:   "Until it is connected their leads are saved but never messaged.",
+      href:  "/settings/channels",
+      label: self ? "Connect your WhatsApp number" : "Connect this client's WhatsApp number",
+      why:   self
+        ? "Until it is connected your leads are saved but never messaged."
+        : "Until it is connected their leads are saved but never messaged.",
       done:  Boolean(org?.whatsappAccount),
     },
     {
       key:   "owner",
-      label: "Add the owner's WhatsApp number",
-      why:   "This is where their hot-lead alerts go.",
+      href:  "/settings/org",
+      label: self ? "Add the number your alerts should go to" : "Add the owner's WhatsApp number",
+      why:   self
+        ? "Where you get told about a hot lead. It must be a different phone from the one above."
+        : "This is where their hot-lead alerts go.",
       done:  str(config.ownerWhatsappNumber).length > 0,
     },
     {
       key:   "description",
-      label: "Describe what this business does",
+      href:  "/settings/org",
+      label: self ? "Describe what your business does" : "Describe what this business does",
       why:   "Every reply the AI writes is built on it.",
       done:  str(business.description).length > 0,
     },
     {
       key:   "topics",
+      href:  "/settings/org",
       label: "Set the qualifying questions",
       why:   "What the AI asks each lead before scoring it.",
       done:  topics.length > 0,
     },
     {
       key:   "offerings",
+      href:  "/settings/offerings",
       label: "Enter the price list",
       why:   "The AI only ever quotes prices you have entered — never its own.",
       done:  offerings > 0,
     },
     {
       key:   "source",
+      href:  "/sources",
       label: "Connect a lead source",
-      why:   "Where this client's leads arrive from — website form, Google Ads, IndiaMART.",
+      why:   self
+        ? "Where your leads arrive from — website form, Google Ads, IndiaMART."
+        : "Where this client's leads arrive from — website form, Google Ads, IndiaMART.",
       done:  sources > 0,
     },
   ];

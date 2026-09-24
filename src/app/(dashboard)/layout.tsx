@@ -7,17 +7,25 @@ import { db } from "@/db/prisma";
 import { resolveBillingState } from "@/core/billing/billingScope";
 import { getOrgSetupStatus } from "@/core/org/setupStatus";
 import { cn } from "@/lib/cn";
-import { SetupNotice } from "./SetupNotice";
+import { NoticeBar, type BarNotice } from "./NoticeBar";
+import { NavMore } from "./NavMore";
 
+// What someone opens day to day stays on the bar; what they touch while setting
+// up moves into "More". Nine links wrapped the header onto two ragged rows,
+// which read as an unfinished product — see NavMore for the full history.
 const NAV_LINKS = [
   { href: "/insights",        label: "Dashboard"},
   { href: "/leads",           label: "Leads"    },
   { href: "/sources",         label: "Sources"  },
   { href: "/analytics",       label: "Analytics"},
+  { href: "/agency",          label: "Agency"   },
+] as const;
+
+const NAV_MORE = [
+  // Billing first: it is the link that vanished in the scrolling version.
+  { href: "/billing",         label: "Billing"  },
   { href: "/salespeople",     label: "Team"     },
   { href: "/settings/routing",label: "Routing"  },
-  { href: "/agency",          label: "Agency"   },
-  { href: "/billing",         label: "Billing"  },
   { href: "/settings/org",    label: "Settings" },
 ] as const;
 
@@ -88,7 +96,7 @@ export default async function DashboardLayout({
               means they could not subscribe. Wrapping costs a slightly taller
               header on narrow screens and makes every destination reachable,
               which is the trade worth making for the page that takes money. */}
-          <div className="flex-1 flex flex-wrap items-center gap-0.5 min-w-0 px-1">
+          <div className="flex-1 flex items-center gap-0.5 min-w-0 px-1">
             {NAV_LINKS.map(({ href, label }) => {
               const active = pathname === href || pathname.startsWith(href + "/");
               return (
@@ -106,6 +114,7 @@ export default async function DashboardLayout({
                 </Link>
               );
             })}
+            <NavMore links={NAV_MORE} />
           </div>
 
           {/* Right: org name + avatar */}
@@ -118,54 +127,34 @@ export default async function DashboardLayout({
         </div>
       </nav>
 
-      {/* ── Reconnect banner ─────────────────────────────────────────────── */}
-      {staleSource && (
-        <div className="bg-amber-50 border-b border-amber-200">
-          <div className="max-w-3xl mx-auto px-4 py-2.5 flex items-center justify-between gap-4">
-            <p className="text-sm font-medium text-amber-800">
-              ⚠ Your Facebook connection has expired — leads are paused.
-            </p>
-            <a
-              href="/api/auth/facebook"
-              className="shrink-0 px-3.5 py-1.5 bg-amber-500 hover:bg-amber-600 active:scale-[.98] text-white text-sm font-bold rounded-lg transition-colors"
-            >
-              Reconnect →
-            </a>
-          </div>
-        </div>
-      )}
-
-      {/* ── Setup banner ─────────────────────────────────────────────────── */}
-      {/* At most one notice, the most blocking. Without this, "WhatsApp not
-          connected" and "templates awaiting approval" were completely silent —
-          leads arrived and nothing visibly happened. */}
-      <SetupNotice notice={setup.notice} />
-
-      {/* ── Trial countdown ──────────────────────────────────────────────── */}
-      {/* The trial used to end with no warning and hard-redirect to /billing. */}
-      {trial && (
-        <div className={cn("border-b", trial.urgent ? "bg-red-50 border-red-200" : "bg-blue-50 border-blue-200")}>
-          <div className="max-w-3xl mx-auto px-4 py-2.5 flex items-center justify-between gap-4">
-            <p className={cn("text-sm font-medium", trial.urgent ? "text-red-800" : "text-blue-900")}>
-              {trial.daysLeft === 1
-                ? "Your free trial ends tomorrow"
-                : `Your free trial ends in ${trial.daysLeft} days`}
-              <span className={cn("ml-1.5 font-normal", trial.urgent ? "text-red-700" : "text-blue-700")}>
-                — add a plan to keep your leads flowing.
-              </span>
-            </p>
-            <Link
-              href="/billing"
-              className={cn(
-                "shrink-0 px-3.5 py-1.5 text-white text-sm font-bold rounded-lg transition-colors active:scale-[.98]",
-                trial.urgent ? "bg-red-500 hover:bg-red-600" : "bg-brand hover:bg-brand-dark",
-              )}
-            >
-              Choose a plan →
-            </Link>
-          </div>
-        </div>
-      )}
+      {/* ── Notices ──────────────────────────────────────────────────────── */}
+      {/* One slim line each instead of three stacked cards. NoticeBar also owns
+          the "hide the agency's own notice on a client page" rule, because this
+          layout is cached across that navigation and cannot decide it. */}
+      <NoticeBar
+        notices={[
+          staleSource && {
+            key: "reconnect", tone: "critical" as const,
+            text: "Your Facebook connection has expired — leads are paused.",
+            ctaHref: "/sources", ctaLabel: "Reconnect",
+          },
+          setup.notice && {
+            key: "setup",
+            tone: setup.notice.severity === "critical" ? ("critical" as const) : ("warning" as const),
+            text: `${setup.notice.title} — ${setup.notice.body}`,
+            ctaHref: setup.notice.ctaHref, ctaLabel: setup.notice.ctaLabel,
+            hideOnClientView: true,
+          },
+          trial && {
+            key: "trial",
+            tone: trial.urgent ? ("critical" as const) : ("info" as const),
+            text: (trial.daysLeft === 1
+              ? "Your free trial ends tomorrow"
+              : `Your free trial ends in ${trial.daysLeft} days`) + " — add a plan to keep your leads flowing.",
+            ctaHref: "/billing", ctaLabel: "Choose a plan",
+          },
+        ].filter(Boolean) as BarNotice[]}
+      />
 
       {/* ── Page content ─────────────────────────────────────────────────── */}
       <main className="max-w-3xl mx-auto px-4 pt-5 pb-20">
