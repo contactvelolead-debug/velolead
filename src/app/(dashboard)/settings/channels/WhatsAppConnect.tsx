@@ -207,10 +207,16 @@ function GuidedConnect({
         </p>
       </div>
 
-      <div className="space-y-3">
+      <div>
+        <p className="text-sm font-bold text-ink">Three steps, in this order</p>
+        <p className="text-xs text-gray-500 mt-0.5 mb-3 leading-relaxed">
+          Not three choices — you do all three. Details move between Gupshup and Velolead
+          and back, so each step needs something the one before it produced.
+        </p>
         <Step
           n={1}
-          title="Create your WhatsApp app on Gupshup"
+          title="Create your WhatsApp app"
+          where="On Gupshup's website"
           done={visited}
           body="Sign up (free), choose your business WhatsApp number, and complete the short verification. Gupshup will ask for a payment method for the message charges above. Most numbers go live the same day."
         >
@@ -227,7 +233,8 @@ function GuidedConnect({
 
         <Step
           n={2}
-          title="Paste your app name and API key here"
+          title="Paste your app name and API key"
+          where="Here, in Velolead"
           body="Gupshup shows both once your app is created. We store the key encrypted and never display it again."
         >
           <Button variant={visited ? "primary" : "secondary"} onClick={onEnterDetails}>
@@ -238,7 +245,9 @@ function GuidedConnect({
         <Step
           n={3}
           title="Add your callback URL and three message templates"
+          where="Copy from Velolead → paste into Gupshup"
           body="Once your number is connected we show you the exact URL to paste and the three templates to create, each with a copy button. About five minutes, once."
+          last
         />
       </div>
 
@@ -255,39 +264,57 @@ function GuidedConnect({
         </p>
       </div>
 
-      <button
-        type="button"
-        onClick={onAdvanced}
-        className="text-xs text-gray-400 hover:text-ink underline underline-offset-2"
-      >
-        Already on Meta Cloud API? Connect it directly instead
-      </button>
+      {/* The only real ALTERNATIVE on this page. It sat directly under three
+          numbered steps and a "coming soon" box, so the whole screen read as a
+          menu of options — the founder read it that way himself. */}
+      <div className="pt-1">
+        <p className="text-xs text-gray-500">
+          <b className="text-ink">Different route:</b> already have your own Meta Cloud API
+          number? Then you skip all three steps above.
+        </p>
+        <button
+          type="button"
+          onClick={onAdvanced}
+          className="text-xs text-gray-500 hover:text-ink underline underline-offset-2 mt-1"
+        >
+          Connect a Meta Cloud API number instead
+        </button>
+      </div>
     </div>
   );
 }
 
 function Step({
-  n, title, body, done, children,
+  n, title, where, body, done, children, last,
 }: {
   n: number;
   title: string;
+  /** Which SITE this step happens on. Without it the three read as three choices. */
+  where: string;
   body: string;
   done?: boolean;
   children?: React.ReactNode;
+  last?: boolean;
 }) {
   return (
     <div className="flex gap-3">
-      <div
-        className={
-          "shrink-0 w-7 h-7 rounded-full grid place-items-center text-xs font-bold " +
-          (done ? "bg-valid text-white" : "bg-brand/10 text-brand")
-        }
-        aria-hidden
-      >
-        {done ? "✓" : n}
+      {/* The number, and a line joining it to the next one — the cheapest way to
+          say "these happen in order" rather than "pick one of these". */}
+      <div className="shrink-0 flex flex-col items-center">
+        <div
+          className={
+            "w-7 h-7 rounded-full grid place-items-center text-xs font-bold " +
+            (done ? "bg-valid text-white" : "bg-brand/10 text-brand")
+          }
+          aria-hidden
+        >
+          {done ? "✓" : n}
+        </div>
+        {!last && <div className="w-px flex-1 bg-border mt-1" aria-hidden />}
       </div>
-      <div className="min-w-0 space-y-1.5 pb-1">
+      <div className="min-w-0 space-y-1.5 pb-4">
         <p className="text-sm font-semibold text-ink">{title}</p>
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">{where}</p>
         <p className="text-xs text-gray-500 leading-relaxed">{body}</p>
         {children}
       </div>
@@ -537,6 +564,7 @@ function FinishSetup({
         n={3}
         done={urlDone}
         title="Paste this callback URL into Gupshup"
+        where="Copy from here → paste into Gupshup"
         body="Gupshup dashboard → your app → Webhooks → Callback URL. This is how a customer's reply reaches you; without it every reply is lost."
       >
         {inboundCallbackUrl ? (
@@ -559,6 +587,7 @@ function FinishSetup({
       <Step
         n={4}
         title="Create these three message templates"
+        where="In your Gupshup account"
         body={GUPSHUP_TEMPLATES_HINT + ". Use the exact names below — the app looks them up by name. Category: Utility."}
       >
         <button
