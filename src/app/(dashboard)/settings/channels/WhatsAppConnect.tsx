@@ -56,6 +56,11 @@ export function WhatsAppConnect({
   inboundCallbackUrl?: string;
 }) {
   const [view, setView] = useState<View>("status");
+  // Which route opened the form. Step 2 of the guided flow says "paste your app
+  // name and API key" — that is Gupshup. It used to land on a form defaulted to
+  // Meta Cloud API, asking for a Phone Number ID and an EAAG… token, neither of
+  // which Gupshup ever gives you. The promise and the form disagreed.
+  const [formProvider, setFormProvider] = useState<"meta_cloud" | "gupshup">("meta_cloud");
 
   return (
     <Card className="space-y-4">
@@ -91,7 +96,10 @@ export function WhatsAppConnect({
             ) : gupshupAvailable ? (
               <OneClickConnect targetOrgId={targetOrgId} onManual={() => setView("warning")} />
             ) : (
-              <GuidedConnect onEnterDetails={() => setView("form")} onAdvanced={() => setView("warning")} />
+              <GuidedConnect
+                onEnterDetails={() => { setFormProvider("gupshup"); setView("form"); }}
+                onAdvanced={()     => { setFormProvider("meta_cloud"); setView("warning"); }}
+              />
             )}
           </div>
         )
@@ -137,6 +145,7 @@ export function WhatsAppConnect({
       {view === "form" && (
         <ConnectForm
           connected={connected}
+          defaultProvider={formProvider}
           targetOrgId={targetOrgId}
           inboundCallbackUrl={inboundCallbackUrl}
           onDone={() => setView("status")}
@@ -238,7 +247,7 @@ function GuidedConnect({
           body="Gupshup shows both once your app is created. We store the key encrypted and never display it again."
         >
           <Button variant={visited ? "primary" : "secondary"} onClick={onEnterDetails}>
-            I have my details
+            Paste them here
           </Button>
         </Step>
 
@@ -688,12 +697,16 @@ function WarningStep({ onContinue, onCancel }: { onContinue: () => void; onCance
 
 function ConnectForm({
   connected,
+  defaultProvider = "meta_cloud",
   onDone,
   onCancel,
   targetOrgId,
   inboundCallbackUrl,
 }: {
   connected: WaStatus | null;
+  /** Preselected by the route that opened this form. Ignored when editing an
+   *  existing connection, where the stored provider is the only right answer. */
+  defaultProvider?: "meta_cloud" | "gupshup";
   onDone:    () => void;
   onCancel:  () => void;
   targetOrgId?: string;
@@ -701,7 +714,7 @@ function ConnectForm({
 }) {
   const isEdit = !!connected;
   const [provider, setProvider]             = useState<"meta_cloud" | "gupshup">(
-    connected?.provider === "gupshup" ? "gupshup" : "meta_cloud",
+    connected ? (connected.provider === "gupshup" ? "gupshup" : "meta_cloud") : defaultProvider,
   );
   const [phoneNumberId, setPhoneNumberId]   = useState(connected?.phoneNumberId ?? "");
   const [wabaId, setWabaId]                 = useState(connected?.wabaId ?? "");
