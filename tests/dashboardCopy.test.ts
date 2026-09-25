@@ -156,7 +156,9 @@ test("nothing types the brand hex inline where Tailwind cannot keep it in step",
     readdirSync(dir).flatMap((name) => {
       const full = join(dir, name);
       if (statSync(full).isDirectory()) return walk(full);
-      return /\.(tsx|ts|css)$/.test(name) ? [full] : [];
+      // .svg included deliberately: the favicon kept the old teal through a
+      // whole release because this walk only looked at code files.
+      return /\.(tsx|ts|css|svg)$/.test(name) ? [full] : [];
     });
 
   for (const root of roots) {

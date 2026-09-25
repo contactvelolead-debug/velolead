@@ -17,3 +17,4 @@ export { ErrorState }     from "./ErrorState";
 export { CopyField }      from "./CopyField";
 export { ContactIssueNotice } from "./ContactIssueNotice";
 export type { ContactIssueNoticeProps }        from "./ContactIssueNotice";
+export { LogoMark } from "./LogoMark";

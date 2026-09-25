@@ -1,3 +1,4 @@
+import { LogoMark } from "@/components/ui/LogoMark";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@clerk/nextjs/server";
@@ -56,7 +57,10 @@ export default async function HomePage() {
     <div className="min-h-screen bg-canvas font-sans text-ink">
       <header className="border-b border-border bg-white">
         <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between">
-          <Link href="/" className="font-bold text-brand tracking-tight">Velolead</Link>
+          <Link href="/" className="flex items-center gap-2 group">
+            <LogoMark className="w-[22px] h-[22px] text-brand" />
+            <span className="font-extrabold text-ink tracking-tightest group-hover:text-brand transition-colors">Velolead</span>
+          </Link>
           <nav className="flex items-center gap-4 text-sm">
             <a href="#pricing" className="text-gray-500 hover:text-ink">Pricing</a>
             <Link href="/sign-in" className="text-gray-500 hover:text-ink">Sign in</Link>

@@ -8,9 +8,13 @@
   This is under 1 KB and stays sharp at 16px, where a 1254px raster is squeezed
   into a smudge. The mark is simple geometry, so nothing is lost by drawing it.
 
-  WHY TEAL
-  #0F766E is the brand colour in tailwind.config.ts, used in 38 places across
-  the UI and in the link-preview card. The icon sits next to those all day.
+  WHY VIOLET
+  #6D28D9 is the brand colour in tailwind.config.ts and in src/lib/brandColors.ts.
+  It must be changed here by hand whenever that changes: this is a static file,
+  so nothing imports the palette for it. It stayed teal for a release after the
+  theme went violet, which is why the colour guard test now reads .svg too.
+  The same geometry is drawn in src/components/ui/LogoMark.tsx for the header —
+  change both together.
 
   DRAWN FOR 16px, NOT FOR THIS PREVIEW
   Bars are 6 units on a 64 grid with 4 units of gap — deliberately chunkier than
@@ -31,7 +35,7 @@
     </mask>
   </defs>
 
-  <g fill="#0F766E">
+  <g fill="#6D28D9">
     <!-- Speed lines: the reply is already on its way out. -->
     <rect x="2" y="17" width="15" height="6" rx="3"/>
     <rect x="6" y="27" width="11" height="6" rx="3"/>

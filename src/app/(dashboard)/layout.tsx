@@ -9,6 +9,7 @@ import { getOrgSetupStatus } from "@/core/org/setupStatus";
 import { cn } from "@/lib/cn";
 import { NoticeBar, type BarNotice } from "./NoticeBar";
 import { NavMore } from "./NavMore";
+import { LogoMark } from "@/components/ui/LogoMark";
 
 // What someone opens day to day stays on the bar; what they touch while setting
 // up moves into "More". Nine links wrapped the header onto two ragged rows,
@@ -87,12 +88,9 @@ export default async function DashboardLayout({
             href="/dashboard"
             className="shrink-0 mr-4 flex items-center gap-2 group"
           >
-            <span
-              className="w-6 h-6 rounded-lg bg-gradient-to-br from-brand-light to-brand-dark grid place-items-center text-white text-[13px] font-extrabold shadow-sm"
-              aria-hidden
-            >
-              V
-            </span>
+            {/* The real mark, not a lettered tile — it is the same drawing the
+                browser tab is showing two centimetres above it. */}
+            <LogoMark className="w-[22px] h-[22px] text-brand group-hover:text-brand-dark transition-colors" />
             <span className="font-extrabold text-[1.05rem] text-ink tracking-tightest group-hover:text-brand transition-colors">
               Velolead
             </span>
