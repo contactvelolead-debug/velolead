@@ -8,7 +8,7 @@ import { resolveBillingState } from "@/core/billing/billingScope";
 import { getOrgSetupStatus } from "@/core/org/setupStatus";
 import { cn } from "@/lib/cn";
 import { NoticeBar, type BarNotice } from "./NoticeBar";
-import { NavMore } from "./NavMore";
+import { NavLinks } from "./NavLinks";
 import { LogoMark } from "@/components/ui/LogoMark";
 
 // What someone opens day to day stays on the bar; what they touch while setting
@@ -47,6 +47,10 @@ export default async function DashboardLayout({
   // subscription yet but must get in.
   const billing = await resolveBillingState(orgId);
 
+  // Server-side only, and deliberately so: this is a redirect, which a client
+  // component cannot do before the page has already rendered. It can go stale on
+  // a soft navigation like everything else here, but the consequence is cosmetic
+  // — the real spend gates live in the pipeline, not in this layout.
   const isBillingPage = pathname.startsWith("/billing");
   if (!isBillingPage && !billing.allowed) {
     redirect("/billing");
@@ -66,7 +70,9 @@ export default async function DashboardLayout({
   ]);
 
   // On /billing the trial countdown is redundant — the page itself is the CTA.
-  const trial = isBillingPage ? null : setup.trial;
+  // That decision belongs to NoticeBar, which reads the live pathname; deciding
+  // it here left the countdown showing on /billing after a soft navigation.
+  const trial = setup.trial;
 
   // Suppressing the agency's own banner on a client page is decided INSIDE
   // SetupNotice, from usePathname(). It cannot be decided here: this layout is
@@ -104,26 +110,7 @@ export default async function DashboardLayout({
               means they could not subscribe. Wrapping costs a slightly taller
               header on narrow screens and makes every destination reachable,
               which is the trade worth making for the page that takes money. */}
-          <div className="flex-1 flex items-center gap-0.5 min-w-0 px-1">
-            {NAV_LINKS.map(({ href, label }) => {
-              const active = pathname === href || pathname.startsWith(href + "/");
-              return (
-                <Link
-                  key={href}
-                  href={href}
-                  className={cn(
-                    "shrink-0 px-3 py-1.5 rounded-lg text-sm whitespace-nowrap transition-all",
-                    active
-                      ? "bg-brand text-white font-semibold shadow-sm"
-                      : "text-muted font-medium hover:text-ink hover:bg-brand-wash",
-                  )}
-                >
-                  {label}
-                </Link>
-              );
-            })}
-            <NavMore links={NAV_MORE} />
-          </div>
+          <NavLinks primary={NAV_LINKS} more={NAV_MORE} />
 
           {/* Right: org name + avatar */}
           <div className="flex items-center gap-2.5 ml-2 shrink-0">
@@ -160,6 +147,7 @@ export default async function DashboardLayout({
               ? "Your free trial ends tomorrow"
               : `Your free trial ends in ${trial.daysLeft} days`) + " — add a plan to keep your leads flowing.",
             ctaHref: "/billing", ctaLabel: "Choose a plan",
+            hideOn: "/billing",
           },
         ].filter(Boolean) as BarNotice[]}
       />

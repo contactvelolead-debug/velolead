@@ -123,11 +123,26 @@ test("a brand-new account is told what to do, not four times that it has nothing
 test("the nav fits one row, and Billing is still reachable", () => {
   const layout = readFileSync(new URL("../src/app/(dashboard)/layout.tsx", import.meta.url), "utf8");
 
+  assert.match(layout, /<NavLinks primary=\{NAV_LINKS\} more=\{NAV_MORE\} \/>/);
+
+  // Every URL-dependent thing in this layout must read the LIVE pathname. The
+  // layout is shared by every dashboard page, so a soft navigation re-renders
+  // only the page below it and leaves the layout holding the pathname it first
+  // rendered under. Computing the active link on the server lit "Dashboard"
+  // while the reader was on Sources, for the rest of the session.
   assert.equal(
-    /flex-wrap[^"]*"\s*>\s*\{NAV_LINKS/.test(layout), false,
-    "wrapping onto two rows is what made the header look unfinished",
+    /const active = pathname ===/.test(layout), false,
+    "the active link cannot be decided from the server pathname",
   );
-  assert.match(layout, /<NavMore links=\{NAV_MORE\} \/>/);
+  const links = readFileSync(new URL("../src/app/(dashboard)/NavLinks.tsx", import.meta.url), "utf8");
+  assert.match(links, /^"use client";/);
+  assert.match(links, /const pathname = usePathname\(\);/);
+  assert.match(links, /aria-current=\{isActive\(href\) \? "page" : undefined\}/);
+
+  // The trial countdown is redundant on /billing, and that rule had the same bug.
+  assert.match(layout, /hideOn: "\/billing",/);
+  const bar = readFileSync(new URL("../src/app/(dashboard)/NoticeBar.tsx", import.meta.url), "utf8");
+  assert.match(bar, /n\.hideOn && \(pathname === n\.hideOn/);
 
   // Billing disappeared once before, in the horizontally-scrolling version — a
   // customer who cannot reach Billing cannot subscribe.

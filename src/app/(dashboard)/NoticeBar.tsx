@@ -13,6 +13,9 @@ export interface BarNotice {
   ctaLabel: string;
   /** Hidden while viewing an agency's client — it is about the AGENCY's org. */
   hideOnClientView?: boolean;
+  /** Hidden on this route and below. The trial countdown is redundant on
+   *  /billing, where the page itself is the call to action. */
+  hideOn?: string;
 }
 
 const TONE = {
@@ -43,7 +46,11 @@ export function NoticeBar({ notices }: { notices: BarNotice[] }) {
   const pathname = usePathname();
   const isClientView = pathname.startsWith("/agency/client/");
 
-  const visible = notices.filter((n) => !(n.hideOnClientView && isClientView));
+  const visible = notices.filter((n) => {
+    if (n.hideOnClientView && isClientView) return false;
+    if (n.hideOn && (pathname === n.hideOn || pathname.startsWith(n.hideOn + "/"))) return false;
+    return true;
+  });
   if (visible.length === 0) return null;
 
   return (
