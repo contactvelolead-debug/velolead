@@ -16,10 +16,12 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const variants: Record<ButtonVariant, string> = {
-  primary:   "bg-brand text-white hover:bg-brand-dark active:scale-[.98] focus-visible:ring-brand/40",
-  secondary: "bg-white border border-border text-ink hover:bg-canvas active:scale-[.98] focus-visible:ring-ink/20",
-  danger:    "bg-hot   text-white hover:bg-red-700   active:scale-[.98] focus-visible:ring-hot/40",
-  ghost:     "bg-transparent text-ink hover:bg-gray-100 active:scale-[.98] focus-visible:ring-ink/20",
+  // The primary button carries a tinted shadow in the brand hue rather than a
+  // neutral one, so it reads as raised off a page that is itself faintly violet.
+  primary:   "bg-brand text-white shadow-sm shadow-brand/25 hover:bg-brand-dark hover:shadow-brand/35 active:scale-[.98] focus-visible:ring-brand/40",
+  secondary: "bg-white border border-border text-ink hover:bg-brand-wash hover:border-brand/25 active:scale-[.98] focus-visible:ring-brand/30",
+  danger:    "bg-hot   text-white shadow-sm shadow-hot/25 hover:bg-red-700 active:scale-[.98] focus-visible:ring-hot/40",
+  ghost:     "bg-transparent text-muted hover:bg-brand-wash hover:text-ink active:scale-[.98] focus-visible:ring-brand/30",
 };
 
 // Min-height matches WCAG 2.5.5 (44 px) for md/lg

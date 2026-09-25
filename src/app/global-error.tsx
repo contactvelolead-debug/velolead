@@ -49,7 +49,7 @@ export default function GlobalError({
             padding: "0 1.25rem",
             borderRadius: 8,
             border: "none",
-            background: "#0F766E",
+            background: "#6D28D9", // brandColors.BRAND — inlined: the root layout has failed, nothing is imported safely here
             color: "#fff",
             fontSize: "0.875rem",
             fontWeight: 700,

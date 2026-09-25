@@ -139,3 +139,48 @@ test("the nav fits one row, and Billing is still reachable", () => {
   assert.match(menu, /useEffect\(\(\) => \{ setOpen\(false\); \}, \[pathname\]\);/,
     "client-side navigation never unmounts this, so it must close itself");
 });
+
+/**
+ * Several surfaces take a colour as a STRING, where Tailwind cannot reach them:
+ * Clerk's appearance on sign-in and sign-up, Razorpay's checkout theme, and the
+ * OpenGraph image (satori, no stylesheet). Each had the brand hex typed inline,
+ * so the theme change left a teal sign-in page in front of a violet dashboard —
+ * on the first screen an agency ever sees.
+ */
+test("nothing types the brand hex inline where Tailwind cannot keep it in step", () => {
+  const OLD_BRAND = /#0F766E|#14B8A6|#0D5C56/i;
+  const offences: string[] = [];
+
+  const roots = [join(process.cwd(), "src")];
+  const walk = (dir: string): string[] =>
+    readdirSync(dir).flatMap((name) => {
+      const full = join(dir, name);
+      if (statSync(full).isDirectory()) return walk(full);
+      return /\.(tsx|ts|css)$/.test(name) ? [full] : [];
+    });
+
+  for (const root of roots) {
+    for (const file of walk(root)) {
+      const src = readFileSync(file, "utf8");
+      if (OLD_BRAND.test(src)) offences.push(file.replace(process.cwd(), ""));
+    }
+  }
+  assert.deepEqual(offences, [], `the previous brand colour survives in:\n${offences.join("\n")}`);
+});
+
+test("the string-taking surfaces import the palette instead of repeating it", () => {
+  for (const rel of [
+    "../src/app/sign-in/[[...sign-in]]/page.tsx",
+    "../src/app/sign-up/[[...sign-up]]/page.tsx",
+    "../src/app/(dashboard)/billing/CheckoutButton.tsx",
+    "../src/app/opengraph-image.tsx",
+  ]) {
+    const src = readFileSync(new URL(rel, import.meta.url), "utf8");
+    assert.match(src, /from "@\/lib\/brandColors"/, `${rel} must import the palette`);
+  }
+
+  // global-error renders when the root layout itself has failed, so it cannot
+  // rely on an import resolving — its inline hex is deliberate and annotated.
+  const ge = readFileSync(new URL("../src/app/global-error.tsx", import.meta.url), "utf8");
+  assert.match(ge, /brandColors\.BRAND — inlined/, "the one exception must say why it is one");
+});

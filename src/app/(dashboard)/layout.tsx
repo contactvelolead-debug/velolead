@@ -75,18 +75,28 @@ export default async function DashboardLayout({
   return (
     <>
       {/* ── Sticky top bar ───────────────────────────────────────────────── */}
-      <nav className="sticky top-0 z-20 bg-white border-b border-border">
-        <div className="max-w-3xl mx-auto px-4 flex min-h-14 items-center gap-1 py-1.5">
+      {/* The bar is WIDER than the page content on purpose. Both were max-w-3xl,
+          which pinned the wordmark to the text column and left it floating in
+          the middle of the screen; a product's name belongs at the edge of its
+          chrome, not indented to match a paragraph. Content stays narrow. */}
+      <nav className="sticky top-0 z-20 bg-white/85 backdrop-blur-md shadow-nav">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex min-h-14 items-center gap-1 py-1.5">
 
           {/* Wordmark */}
           <Link
             href="/dashboard"
-            className="shrink-0 mr-3 font-bold text-[1.05rem] text-brand tracking-tight hover:text-brand-dark transition-colors"
+            className="shrink-0 mr-4 flex items-center gap-2 group"
           >
-            Velolead
+            <span
+              className="w-6 h-6 rounded-lg bg-gradient-to-br from-brand-light to-brand-dark grid place-items-center text-white text-[13px] font-extrabold shadow-sm"
+              aria-hidden
+            >
+              V
+            </span>
+            <span className="font-extrabold text-[1.05rem] text-ink tracking-tightest group-hover:text-brand transition-colors">
+              Velolead
+            </span>
           </Link>
-
-          <div className="h-5 w-px bg-border shrink-0" aria-hidden />
 
           {/* Nav links — WRAPPING, not scrolling.
               These used to sit in an overflow-x-auto strip with the scrollbar
@@ -104,10 +114,10 @@ export default async function DashboardLayout({
                   key={href}
                   href={href}
                   className={cn(
-                    "shrink-0 px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors",
+                    "shrink-0 px-3 py-1.5 rounded-lg text-sm whitespace-nowrap transition-all",
                     active
-                      ? "bg-brand/5 text-brand font-semibold"
-                      : "text-gray-500 hover:text-ink hover:bg-gray-100",
+                      ? "bg-brand text-white font-semibold shadow-sm"
+                      : "text-muted font-medium hover:text-ink hover:bg-brand-wash",
                   )}
                 >
                   {label}
@@ -119,7 +129,7 @@ export default async function DashboardLayout({
 
           {/* Right: org name + avatar */}
           <div className="flex items-center gap-2.5 ml-2 shrink-0">
-            <span className="hidden sm:block text-xs text-gray-500 max-w-[120px] truncate">
+            <span className="hidden sm:block text-xs font-medium text-muted max-w-[140px] truncate">
               {org.name}
             </span>
             <UserButton afterSignOutUrl="/sign-in" />

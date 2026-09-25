@@ -24,8 +24,8 @@ export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
 // Brand tokens from tailwind.config.ts — keep in step with the app.
-const BRAND = "#0F766E";
-const BRAND_LIGHT = "#14B8A6";
+// satori renders this with no stylesheet, so the hex has to be imported.
+import { BRAND, BRAND_LIGHT } from "@/lib/brandColors";
 const INK = "#1A1A1A";
 
 export default function OpengraphImage() {

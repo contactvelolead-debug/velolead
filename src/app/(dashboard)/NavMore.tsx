@@ -54,10 +54,12 @@ export function NavMore({ links }: { links: ReadonlyArray<{ href: string; label:
         aria-expanded={open}
         aria-haspopup="menu"
         className={cn(
-          "px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors flex items-center gap-1",
-          activeHere || open
-            ? "bg-brand/5 text-brand font-semibold"
-            : "text-gray-500 hover:text-ink hover:bg-gray-100",
+          "px-3 py-1.5 rounded-lg text-sm whitespace-nowrap transition-all flex items-center gap-1",
+          activeHere
+            ? "bg-brand text-white font-semibold shadow-sm"
+            : open
+            ? "bg-brand-wash text-brand font-semibold"
+            : "text-muted font-medium hover:text-ink hover:bg-brand-wash",
         )}
       >
         More
@@ -67,7 +69,7 @@ export function NavMore({ links }: { links: ReadonlyArray<{ href: string; label:
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full mt-1 min-w-[160px] bg-white border border-border rounded-xl shadow-lg py-1 z-30"
+          className="absolute right-0 top-full mt-1.5 min-w-[170px] bg-white border border-border rounded-xl shadow-card-hover py-1.5 z-30"
         >
           {links.map(({ href, label }) => {
             const active = pathname === href || pathname.startsWith(href + "/");
@@ -78,7 +80,7 @@ export function NavMore({ links }: { links: ReadonlyArray<{ href: string; label:
                 role="menuitem"
                 className={cn(
                   "block px-3.5 py-2 text-sm transition-colors",
-                  active ? "text-brand font-semibold bg-brand/5" : "text-gray-600 hover:bg-gray-50 hover:text-ink",
+                  active ? "text-brand font-semibold bg-brand-wash" : "text-muted hover:bg-brand-wash hover:text-ink",
                 )}
               >
                 {label}

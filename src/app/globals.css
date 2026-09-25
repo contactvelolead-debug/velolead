@@ -13,8 +13,8 @@ body {
   font-family: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   font-size: 16px;
   line-height: 1.5;
-  color: #1A1A1A;
-  background: #F7F8FA;
+  color: #18161F;
+  background: #F6F5FA;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -30,7 +30,24 @@ a { color: inherit; }
 code {
   font-family: ui-monospace, "SF Mono", "Cascadia Code", monospace;
   font-size: 0.875em;
-  background: #e5e7eb;
+  background: #F0EDF9;
+  color: #5B21B6;
   padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+
+/* Headings carry the brand's tighter tracking so a card title reads as a title
+   rather than as slightly larger body text. */
+h1, h2, h3 { letter-spacing: -0.02em; }
+
+/* Text selection in the brand hue — small, but it is the kind of detail whose
+   absence is what "unfinished" actually looks like. */
+::selection { background: #DDD6FE; color: #3B0764; }
+
+/* Keyboard focus was the browser default outline, which sat at a different hue
+   from everything else on the page. */
+:focus-visible {
+  outline: 2px solid #8B5CF6;
+  outline-offset: 2px;
   border-radius: 4px;
 }

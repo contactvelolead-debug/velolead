@@ -4,6 +4,7 @@
  * No auth — so it is HIDDEN in production (returns 404) to avoid exposing an
  * unauthenticated page on the live domain.
  */
+import { BRAND, BRAND_DARK, BRAND_LIGHT, BRAND_WASH } from "@/lib/brandColors";
 import { notFound } from "next/navigation";
 import {
   Card, Badge, Button, ChatBubble, PageHeader,
@@ -56,9 +57,10 @@ export default function DesignPage() {
         {/* ── Tokens ─────────────────────────────────────────────────────── */}
         <Section title="Design tokens — colour">
           <Row label="Brand">
-            <Swatch color="#0F766E" label="brand (teal)" />
-            <Swatch color="#0D5C56" label="brand-dark" />
-            <Swatch color="#14B8A6" label="brand-light" />
+            <Swatch color={BRAND}       label="brand (violet)" />
+            <Swatch color={BRAND_DARK}  label="brand-dark" />
+            <Swatch color={BRAND_LIGHT} label="brand-light" />
+            <Swatch color={BRAND_WASH}  label="brand-wash" />
           </Row>
           <Row label="Surface">
             <Swatch color="#F7F8FA" label="canvas (bg)" border />

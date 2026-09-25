@@ -1,11 +1,12 @@
 import { SignIn } from "@clerk/nextjs";
+import { BRAND, INK } from "@/lib/brandColors";
 
-// Clerk appearance tuned to the Velolead design system: teal primary, Inter,
-// soft rounded cards matching the foundation tokens.
+// Clerk appearance tuned to the Velolead design system. The colours come from
+// brandColors because Clerk takes strings, so Tailwind cannot keep them in step.
 const appearance = {
   variables: {
-    colorPrimary:    "#0F766E", // brand teal
-    colorText:       "#1A1A1A",
+    colorPrimary:    BRAND,
+    colorText:       INK,
     colorBackground: "#FFFFFF",
     borderRadius:    "0.75rem",
     fontFamily:      "var(--font-inter), sans-serif",

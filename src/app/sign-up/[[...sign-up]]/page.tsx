@@ -1,9 +1,10 @@
 import { SignUp } from "@clerk/nextjs";
+import { BRAND, INK } from "@/lib/brandColors";
 
 const appearance = {
   variables: {
-    colorPrimary:    "#0F766E", // brand teal
-    colorText:       "#1A1A1A",
+    colorPrimary:    BRAND,
+    colorText:       INK,
     colorBackground: "#FFFFFF",
     borderRadius:    "0.75rem",
     fontFamily:      "var(--font-inter), sans-serif",

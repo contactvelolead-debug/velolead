@@ -1,4 +1,5 @@
 "use client";
+import { BRAND } from "@/lib/brandColors";
 
 import { useState } from "react";
 import { Button } from "@/components/ui";
@@ -47,7 +48,7 @@ export function CheckoutButton({ planKey, label, current, changePlan }: Props) {
         handler: () => { window.location.href = "/billing?subscribed=1"; },
         modal: { ondismiss: () => setLoading(false) },
         prefill: {},
-        theme: { color: "#0F766E" }, // brand teal
+        theme: { color: BRAND }, // Razorpay takes a string, not a class
       });
       rzp.open();
     } catch (err) {

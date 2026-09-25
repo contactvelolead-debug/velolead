@@ -18,7 +18,7 @@ export function EmptyState({
       <span className="text-4xl mb-3 select-none" aria-hidden>{icon}</span>
       <h3 className="text-base font-semibold text-ink mb-1">{title}</h3>
       {description && (
-        <p className="text-sm text-gray-400 max-w-xs leading-relaxed mb-4">
+        <p className="text-sm text-muted max-w-xs leading-relaxed mb-4">
           {description}
         </p>
       )}

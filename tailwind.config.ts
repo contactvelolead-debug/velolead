@@ -8,16 +8,26 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // Primary brand — teal
+        // Primary brand — violet.
+        //
+        // This token is used BOTH as text on white (the wordmark, every inline
+        // link) and as a background carrying white text (every primary button),
+        // so it has to clear AA in both directions. violet-700 measures about
+        // 7:1 against white either way; violet-600 would have left button
+        // labels at roughly 4.6:1, which is borderline at the 14px the buttons
+        // actually use.
         brand: {
-          DEFAULT: "#0F766E",
-          light:   "#14B8A6",
-          dark:    "#0D5C56",
+          DEFAULT: "#6D28D9",
+          light:   "#8B5CF6",
+          dark:    "#5B21B6",
+          // For tinted surfaces that must stay readable under dark text.
+          wash:    "#F5F3FF",
         },
         // Semantic surface tokens
-        ink:    "#1A1A1A",   // primary text
-        canvas: "#F7F8FA",  // page background
-        border: "#E5E7EB",  // default border
+        ink:    "#18161F",   // primary text — a violet-leaning near-black
+        muted:  "#6B6478",   // secondary text, warm grey rather than blue grey
+        canvas: "#F6F5FA",  // page background — faintly violet so white cards read as raised
+        border: "#E7E4F0",  // default border, tinted to match
 
         // Lead score tokens
         hot:   "#DC2626",  // red-600
@@ -38,14 +48,24 @@ const config: Config = {
       },
 
       boxShadow: {
-        // Gentle card shadow — no harsh drop shadows
-        card: "0 1px 3px 0 rgb(0 0 0 / 0.06), 0 1px 2px -1px rgb(0 0 0 / 0.04)",
+        // Gentle card shadow — no harsh drop shadows. Tinted with the brand hue
+        // rather than neutral black, which is what stops a page of white cards
+        // on a white background from looking flat.
+        card: "0 1px 2px 0 rgb(24 22 31 / 0.04), 0 1px 3px 0 rgb(109 40 217 / 0.05)",
+        "card-hover": "0 2px 4px -1px rgb(24 22 31 / 0.06), 0 4px 12px -2px rgb(109 40 217 / 0.10)",
+        nav: "0 1px 0 0 rgb(231 228 240 / 1), 0 4px 16px -8px rgb(109 40 217 / 0.15)",
       },
 
       borderRadius: {
         // Extra-soft corners to complement generous whitespace
         "2xl": "1rem",
         "3xl": "1.25rem",
+      },
+
+      // Headings set tighter than body text; the default tracking made every
+      // card title read a size larger than it is.
+      letterSpacing: {
+        tightest: "-0.03em",
       },
 
       spacing: {

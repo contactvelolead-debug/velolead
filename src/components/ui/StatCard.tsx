@@ -14,7 +14,7 @@ interface StatCardProps {
 const trendStyles: Record<Trend, { color: string; icon: string }> = {
   up:   { color: "text-valid", icon: "↑" },
   down: { color: "text-hot",   icon: "↓" },
-  flat: { color: "text-gray-400", icon: "→" },
+  flat: { color: "text-muted", icon: "→" },
 };
 
 /** Large number KPI tile. */
@@ -30,11 +30,11 @@ export function StatCard({ label, value, sub, trend, className }: StatCardProps)
       <p className="text-3xl font-extrabold text-ink leading-none tracking-tight">
         {value}
       </p>
-      <p className="mt-2 text-[11px] font-semibold text-gray-400 uppercase tracking-wide">
+      <p className="mt-2 text-[11px] font-bold text-muted uppercase tracking-wider">
         {label}
       </p>
       {(sub || ts) && (
-        <p className={cn("mt-1 text-xs", ts?.color ?? "text-gray-400")}>
+        <p className={cn("mt-1 text-xs font-medium", ts?.color ?? "text-muted")}>
           {ts && <span aria-hidden>{ts.icon} </span>}
           {sub}
         </p>
