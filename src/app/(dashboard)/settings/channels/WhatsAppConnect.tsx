@@ -158,7 +158,14 @@ export function WhatsAppConnect({
 
 // Gupshup's own dashboard — the page carrying "Create App" and "Begin Go Live".
 // If Gupshup ever moves it, this is the ONLY place to change.
-const GUPSHUP_DASHBOARD_URL = "https://www.gupshup.io/whatsapp/dashboard";
+//
+// It moved. www.gupshup.io/whatsapp/dashboard now 301s to www.gupshup.ai, whose
+// /whatsapp/dashboard is a MARKETING page — "Smart automated customer support",
+// no login, no app creation. So step 1 of the guided connect sent every customer
+// to a sales page and left them hunting for a signup that was not there. The
+// apps. host is where gupshup.ai's own "Set up WhatsApp account" button points,
+// and it answers 200 directly with no redirect.
+const GUPSHUP_DASHBOARD_URL = "https://apps.gupshup.io/whatsapp/dashboard";
 
 // ── Guided two-step connect (no partner account needed) ───────────────────────
 //
