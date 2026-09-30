@@ -188,14 +188,16 @@ test("B7: the lead page answers 'what happened', org-scoped on every read", () =
   // conversation, the AI's classification reason, the follow-up step states, the
   // appointment, and why no auto-response went out. The full trail lives in the
   // Event table (asserted by the next test) and is not surfaced in the UI.
-  const s = src("../src/app/(dashboard)/leads/[leadId]/page.tsx");
-  assert.match(s, /findByIdWithConversation\(orgId, params\.leadId\)/, "the lead + conversation read is org-scoped");
-  assert.match(s, /db\.event\.findFirst\([\s\S]{0,40}?where:\s*\{ orgId, leadId: params\.leadId, type: "CLASSIFIED" \}/,
+  // The reads live in LeadDetail, shared by the owner's page and the agency's
+  // client view; both pages hand it an org they have already authorized.
+  const s = src("../src/app/(dashboard)/leads/[leadId]/LeadDetail.tsx");
+  assert.match(s, /findByIdWithConversation\(orgId, leadId\)/, "the lead + conversation read is org-scoped");
+  assert.match(s, /db\.event\.findFirst\([\s\S]{0,40}?where:\s*\{ orgId, leadId, type: "CLASSIFIED" \}/,
     "the classification reason is read, org-scoped");
-  assert.match(s, /db\.followUpStep\.findMany\([\s\S]{0,40}?where:\s*\{ orgId, leadId: params\.leadId \}/,
+  assert.match(s, /db\.followUpStep\.findMany\([\s\S]{0,40}?where:\s*\{ orgId, leadId \}/,
     "follow-up state is read, org-scoped");
-  assert.match(s, /getContactIssue\(orgId, params\.leadId\)/, "why-not-contacted is read, org-scoped");
-  assert.match(s, /db\.appointment\.findFirst\([\s\S]{0,40}?where:\s*\{ orgId, leadId: params\.leadId/,
+  assert.match(s, /getContactIssue\(orgId, leadId\)/, "why-not-contacted is read, org-scoped");
+  assert.match(s, /db\.appointment\.findFirst\([\s\S]{0,40}?where:\s*\{ orgId, leadId/,
     "the appointment is read, org-scoped");
 });
 

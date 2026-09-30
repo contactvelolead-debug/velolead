@@ -2,6 +2,8 @@
 import { revalidatePath } from "next/cache";
 import type { LeadStatus } from "@prisma/client";
 import { requireOrg } from "@/auth/requireOrg";
+import { requireManagedOrg, ManagedOrgAccessError } from "@/auth/requireManagedOrg";
+import { AdminRequiredError } from "@/auth/requireAdmin";
 import { leadRepo } from "@/db/repositories/leadRepo";
 import { sendWAText } from "@/messaging/whatsapp/sendWaText";
 import { hasWhatsApp } from "@/messaging/whatsapp/waCreds";
@@ -34,19 +36,60 @@ export async function updateAssignee(
   revalidatePath(`/leads/${leadId}`);
 }
 
-export async function updateLeadStatus(leadId: string, status: LeadStatus) {
-  const { orgId } = await requireOrg();
+/**
+ * Which org a lead action runs against, and where its pages live.
+ *
+ * No targetOrgId → the caller's own org through requireOrg(), exactly as before.
+ * That path deliberately does NOT go through requireManagedOrg: it demands ADMIN
+ * even for your own org, and a SALESPERSON replying to their own assigned lead
+ * would suddenly be refused.
+ *
+ * targetOrgId → an agency acting on a client (whose org has no users, so the
+ * agency is the only one who can ever reply). requireManagedOrg is the single
+ * cross-org chokepoint; its returned orgId is used, never the input.
+ */
+async function resolveLeadOrg(targetOrgId?: string): Promise<{ orgId: string; managed: boolean }> {
+  if (!targetOrgId) {
+    const { orgId } = await requireOrg();
+    return { orgId, managed: false };
+  }
+  return requireManagedOrg(targetOrgId);
+}
+
+// Revalidating /leads/... after an agency reply refreshes the AGENCY's own lead
+// page, not the client view they are looking at — the new message would not
+// appear until a hard reload.
+function leadPaths(orgId: string, leadId: string, managed: boolean) {
+  const list = managed ? `/agency/client/${orgId}/leads` : "/leads";
+  return { list, detail: `${list}/${leadId}` };
+}
+
+export async function updateLeadStatus(leadId: string, status: LeadStatus, targetOrgId?: string) {
+  // Auth failures throw (to the route's error boundary) rather than no-op: a
+  // status button that silently does nothing looks like it worked.
+  const { orgId, managed } = await resolveLeadOrg(targetOrgId);
   // orgId-scoped — silently no-ops if lead belongs to another org
   await leadRepo.updateStatus(orgId, leadId, status);
-  revalidatePath(`/leads/${leadId}`);
-  revalidatePath("/leads");
+  const paths = leadPaths(orgId, leadId, managed);
+  revalidatePath(paths.detail);
+  revalidatePath(paths.list);
 }
 
 export async function sendMessage(
   leadId: string,
   body: string,
+  targetOrgId?: string,
 ): Promise<{ error?: string; notice?: string }> {
-  const { orgId } = await requireOrg();
+  let orgId: string;
+  let managed: boolean;
+  try {
+    ({ orgId, managed } = await resolveLeadOrg(targetOrgId));
+  } catch (err) {
+    if (err instanceof AdminRequiredError)    return { error: "Only admins can reply for a client business." };
+    if (err instanceof ManagedOrgAccessError) return { error: "You don't manage this business." };
+    throw err; // includes Next's sign-in redirect
+  }
+  const paths = leadPaths(orgId, leadId, managed);
 
   const text = body.trim();
   if (!text) return { error: "Message cannot be empty" };
@@ -75,7 +118,11 @@ export async function sendMessage(
   // This org's OWN WhatsApp creds (env fallback in dev only) — never another org's.
   const waCreds = await getOrgWhatsAppCreds(orgId);
   if (!hasWhatsApp(waCreds)) {
-    return { error: "WhatsApp isn't connected yet — connect your number in Settings → Channels." };
+    return {
+      error: managed
+        ? "This client's WhatsApp isn't connected yet — connect their number in this client's Settings."
+        : "WhatsApp isn't connected yet — connect your number in Settings → Channels.",
+    };
   }
 
   // WhatsApp free-form text is only delivered inside the 24h customer-service
@@ -136,12 +183,12 @@ export async function sendMessage(
       alert: "message-delivered-but-unsaved",
       impact: "The lead received this message; it is missing from the conversation history.",
     });
-    revalidatePath(`/leads/${leadId}`);
+    revalidatePath(paths.detail);
     // A notice, not an error: the UI treats a notice as "sent, with something to
     // know", which is exactly the truth here.
     return { notice: "Sent — but we couldn't save it to the conversation below. Please don't send it again." };
   }
 
-  revalidatePath(`/leads/${leadId}`);
+  revalidatePath(paths.detail);
   return {};
 }

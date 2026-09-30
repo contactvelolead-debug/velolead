@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireAgencyAccess } from "@/auth/requireAgencyAccess";
 import { leadRepo } from "@/db/repositories/leadRepo";
 import { Card, Badge, EmptyState } from "@/components/ui";
@@ -33,7 +34,10 @@ export default async function ClientLeadsPage({ params }: { params: { orgId: str
           {leads.map((lead) => {
             const scoreVar = lead.score ? SCORE_VARIANT[lead.score] : null;
             return (
-              <Card key={lead.id} padding="sm" className="flex items-center justify-between gap-3">
+              // The row opens the conversation — before this, the list was the end of
+              // the road and nobody could read what the AI said to a client's lead.
+              <Link key={lead.id} href={`/agency/client/${clientOrgId}/leads/${lead.id}`} className="block">
+              <Card padding="sm" className="flex items-center justify-between gap-3 hover:bg-canvas transition-colors">
                 <div className="min-w-0">
                   <p className="font-semibold text-sm text-ink truncate">{lead.name ?? "Unknown"}</p>
                   <p className="text-xs text-gray-400 mt-0.5">{lead.phone ?? lead.email ?? "—"} · {timeAgo(lead.createdAt)}</p>
@@ -43,6 +47,7 @@ export default async function ClientLeadsPage({ params }: { params: { orgId: str
                   <Badge variant="neutral">{lead.status}</Badge>
                 </div>
               </Card>
+              </Link>
             );
           })}
         </div>

@@ -4,7 +4,9 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { sendMessage } from "./actions";
 
-export function ComposeBox({ leadId }: { leadId: string }) {
+// targetOrgId is set only on an agency's client view; without it the send would
+// resolve to the agency's OWN org and the lead would never be found.
+export function ComposeBox({ leadId, targetOrgId }: { leadId: string; targetOrgId?: string }) {
   const [body,      setBody]   = useState("");
   const [error,     setError]  = useState<string | null>(null);
   const [notice,    setNotice] = useState<string | null>(null);
@@ -18,7 +20,7 @@ export function ComposeBox({ leadId }: { leadId: string }) {
     setError(null);
     setNotice(null);
     start(async () => {
-      const result = await sendMessage(leadId, text);
+      const result = await sendMessage(leadId, text, targetOrgId);
       if (result?.error) {
         setError(result.error);
       } else {
@@ -75,7 +77,9 @@ export function ComposeBox({ leadId }: { leadId: string }) {
         </button>
       </div>
       <p className="text-[11px] text-gray-400">
-        Sends from your connected WhatsApp number (within the 24-hour reply window)
+        {targetOrgId
+          ? "Sends from this client's WhatsApp number (within the 24-hour reply window)"
+          : "Sends from your connected WhatsApp number (within the 24-hour reply window)"}
       </p>
     </div>
   );
