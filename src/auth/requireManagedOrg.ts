@@ -24,6 +24,7 @@ import { requireOrg } from "./requireOrg";
 import { AdminRequiredError } from "./requireAdmin";
 import { resolveManagedTarget } from "./managedOrgRules";
 import { db } from "@/db/prisma";
+import { ACTIVE_CLIENT } from "@/core/org/clientLifecycle";
 
 /** Thrown when the caller may not administer the requested org. */
 export class ManagedOrgAccessError extends Error {
@@ -59,7 +60,14 @@ export async function requireManagedOrg(targetOrgId?: string | null): Promise<Ma
       db.organization.findFirst({
         // agencyId is the isolation guarantee — a client of ANY other agency
         // (or a random org id) simply returns null here.
-        where:  { id: targetOrgId!, agencyId: session.orgId },
+        //
+        // ACTIVE_CLIENT: an archived client is one the agency has removed. The
+        // page guard (requireAgencyAccess) already refused it, but this is the
+        // WRITE chokepoint and it did not, so a hand-built request could still
+        // change a removed client's settings or send WhatsApp messages in its
+        // name. Every caller of this function is a write the agency should no
+        // longer be making once it has given that client's slot back.
+        where:  { id: targetOrgId!, agencyId: session.orgId, ...ACTIVE_CLIENT },
         select: { id: true },
       }),
     ]);

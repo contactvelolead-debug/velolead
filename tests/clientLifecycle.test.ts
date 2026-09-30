@@ -83,6 +83,10 @@ test("every place that counts or resolves a client excludes archived ones", () =
     ["../src/app/api/agency/clients/route.ts", "the clients API"],
     // Opening an archived client by URL.
     ["../src/auth/requireAgencyAccess.ts", "agency page access"],
+    // Writing to one. This was missed when archiving shipped: the page guard
+    // refused an archived client but the write chokepoint did not, so a
+    // hand-built request could still save its settings or reply in its name.
+    ["../src/auth/requireManagedOrg.ts", "agency writes (settings, replies, CSV, removal)"],
     // Lead intake: each of these is a way a lead reaches an org.
     ["../src/app/api/webhooks/inbound/[ingestKey]/route.ts", "website/webhook intake"],
     ["../src/app/api/webhooks/google/[ingestKey]/route.ts", "Google Ads intake"],
