@@ -201,6 +201,66 @@ works", which is the truth.
 **Do not pretend this is self-serve.** An agency that discovers the per-client cost
 on client 3 stops at client 3. An agency that knew from day one plans for it.
 
+### "WhatsApp to pehle se hi auto-reply de deta hai."
+
+> Wo greeting message hai — sabko ek hi jawab, har baar wahi. Aur wo sirf tab chalta
+> hai jab koi khud aapke number pe message kare. Aapke jo leads Facebook form ya
+> website form se aate hain, wo WhatsApp kholte hi nahi — unko aap message karte ho.
+> Wahan greeting kabhi chalta hi nahi.
+>
+> Hum us lead ko pehle message karte hain, sawal poochte hain — budget, kab chahiye,
+> kya chahiye — aur uske jawab ke hisaab se batate hain ki kis lead ko pehle call
+> karna hai. Greeting message ye nahi kar sakta.
+
+**True and worth leading with:** the WhatsApp Business app's greeting/away message
+only fires on an INBOUND message. A Meta lead-ad or website-form lead never opens
+WhatsApp on their own, so for most of an agency's leads that auto-reply never runs
+at all.
+
+### "Aur agar tumhari AI ne koi galti kar di?"
+
+This is the hardest question an agency will ask, because it is not about them —
+it is about their relationship with their client. Do not answer it with "AI galti
+nahi karti". Answer it with what the AI is NOT ALLOWED to do:
+
+> Teen cheezein hain.
+>
+> Ek — AI apni taraf se kuch bana nahi sakta. Price, product, offer, policy — jo
+> aapne likha hai sirf wahi bhejta hai, word to word. Jo cheez list mein nahi hai,
+> uska rate wo bata hi nahi sakta; bol dega ki team confirm karegi. Aur agar aap
+> chaho ki price bilkul na bataye, wo switch off bhi kar sakte hain.
+>
+> Do — AI zyada poochta hai, batata kam hai. Uska kaam lead ko qualify karna hai,
+> deal close karna nahi. Sawal poochne mein galti ki gunjaish kam hoti hai.
+>
+> Teen — lead garam hote hi owner ke WhatsApp pe alert chala jaata hai, aur wo
+> kabhi bhi khud baat sambhal sakta hai.
+>
+> Aur ek seedhi baat — abhi jo telecaller aapke client ke leads ko call karta hai,
+> wo bhi galti karta hai. Farak sirf itna hai ki uski call aap padh nahi sakte.
+
+**What is actually true, so you never over-promise:**
+
+- `priceText` is owner-entered and never AI-generated. The prompts say in as many
+  words: *"You must NEVER invent any product, service, price, option, fact, or
+  policy that is not listed."* It is enforced in four separate prompts.
+- `priceDisclosure` is a per-client switch. Off = the AI describes what they offer
+  and says a person will confirm pricing.
+- The inbound screener refuses to answer obvious non-customers at all.
+- Booking is OFF by default, so the AI cannot promise a time on its own.
+- The owner is alerted on HOT and re-pinged until they act.
+
+**What you must NOT claim yet — read this before the meeting:**
+
+An agency will follow up with *"to main dekh sakta hoon ki AI ne kya bola?"* Today
+the honest answer is **no**. A client org is created with no users, so nobody can
+log in as the client, and the agency's client view lists leads without opening the
+conversation. Nobody can read that thread.
+
+Do not bluff this. Either say *"abhi wo screen bana raha hoon, is hafte aa jayegi"*,
+or build it before you pitch. It is the natural second question after this one, and
+being caught guessing on it costs more than the feature does.
+
 ### "Mere client ko direct bech doge?"
 
 > Nahi. Client aapka hai, billing aapki hai, dashboard aapka hai. Main client ko

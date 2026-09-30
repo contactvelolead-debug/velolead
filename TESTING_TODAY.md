@@ -124,6 +124,21 @@ broken when it is only uninformed.
 
 ## B1. Get the sandbox
 
+> **STATUS (1 Oct): stopped here.** Gupshup account created, but its mandatory
+> MFA step needs an authenticator app that is not installed on the phone yet.
+> Resume at: install Google Authenticator → scan the QR → enter the 6-digit code
+> → **save the backup codes somewhere safe** → then create the app.
+>
+> Corrected links, because the old ones now redirect to marketing pages:
+> dashboard is **apps.gupshup.io/whatsapp/dashboard** (not www.gupshup.io, not
+> gupshup.ai). Sign-up is behind **Login → "Sign up here"**; Google sign-in skips
+> the email verification step.
+>
+> Every new Gupshup app is a sandbox app until you press Go Live — there is no
+> separate "sandbox" button to find. **Do not press Go Live**: it wants a real
+> number and a payment method, and that is Sunday's job.
+
+
 https://www.gupshup.io/developer/whatsapp-api → **Try sandbox for free**
 
 Free, no payment method. Note down:
