@@ -109,3 +109,33 @@ test("the agency cards do not name a credential the reader has never heard of", 
   assert.match(page, /Only do this if you have to/);
   assert.match(page, /their leads stop arriving/);
 });
+
+/**
+ * Email, Google Ads and IndiaMART each have an "enable" action that inserts a
+ * LeadSource row. The website form only has a snippet to paste, so its row was
+ * never created: leads arrived with sourceId null, and "Connect a lead source"
+ * on the checklist could never tick. For an agency's client — which has no
+ * /sources page at all — the setup card said "needs 1 more thing" for ever.
+ */
+test("the first website lead registers the website-form source, without risking the lead", () => {
+  const route = src("../src/app/api/webhooks/inbound/[ingestKey]/route.ts");
+
+  assert.match(route, /let source = await db\.leadSource\.findFirst/, "look first");
+  assert.match(route, /if \(!source\) \{/);
+  assert.match(route, /data:\s+\{ orgId: org\.id, name: "Website form", type: "WEBSITE_FORM", config: \{\} \}/);
+
+  // Two first leads at once collide on the (orgId, type) partial unique index.
+  // The loser must re-read, not fail.
+  const block = route.slice(route.indexOf("if (!source) {"), route.indexOf("// 3. Parse body"));
+  assert.match(block, /catch \(err\) \{/);
+  assert.match(block, /where:\s+\{ orgId: org\.id, type: "WEBSITE_FORM" \}/);
+  assert.equal(/throw err/.test(block), false, "registering a source must never cost the lead");
+
+  // And it has to happen BEFORE the lead is ingested, so the lead is attributed.
+  assert.ok(route.indexOf("if (!source) {") < route.indexOf("await ingestLead(parsed)"));
+});
+
+test("the checklist says how the lead-source item gets ticked", () => {
+  const checklist = src("../src/core/org/clientSetupChecklist.ts");
+  assert.match(checklist, /ticks itself when the first lead arrives/);
+});

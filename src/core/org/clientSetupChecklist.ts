@@ -103,9 +103,11 @@ export async function getClientSetupChecklist(
       key:   "source",
       href:  "/sources",
       label: "Connect a lead source",
+      // The website form has no "connect" button — it is a snippet to paste —
+      // so say plainly how this item ticks, or it reads as a step nobody can do.
       why:   self
-        ? "Where your leads arrive from — website form, Google Ads, IndiaMART."
-        : "Where this client's leads arrive from — website form, Google Ads, IndiaMART.",
+        ? "Where your leads arrive from. For the website form, this ticks itself when the first lead arrives."
+        : "Paste the website snippet (below on Settings) into their site. This ticks itself when the first lead arrives.",
       done:  sources > 0,
     },
   ];
