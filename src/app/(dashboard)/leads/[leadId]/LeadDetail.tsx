@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { leadRepo } from "@/db/repositories/leadRepo";
 import { db } from "@/db/prisma";
-import { updateLeadStatus } from "./actions";
+import { updateLeadStatus, resumeAiOnLead } from "./actions";
 import { ComposeBox } from "./ComposeBox";
 import { ReassignSelect } from "./ReassignSelect";
 import { ChatBubble, Badge, Card, ContactIssueNotice } from "@/components/ui";
@@ -77,6 +77,30 @@ function fmtRelative(d: Date): string {
   if (abs < 86400) return `${Math.floor(abs / 3600)} hr ${dir}`;
   return `${Math.floor(abs / 86400)}d ${dir}`;
 }
+
+/** Who sent an outbound message, from Message.metadata.source. */
+const SENDER_LABEL: Record<string, string> = {
+  ai_reply:                 "AI",
+  appointment_offer:        "AI",
+  appointment_confirmation: "AI",
+  owner_app:                "You · WhatsApp app",
+  owner_reply:              "You · dashboard",
+  owner_relay:              "You · via WhatsApp",
+};
+
+function senderLabel(metadata: unknown): string | undefined {
+  const source = metadata && typeof metadata === "object" && !Array.isArray(metadata)
+    ? (metadata as Record<string, unknown>).source
+    : undefined;
+  return typeof source === "string" ? SENDER_LABEL[source] : undefined;
+}
+
+/** How the owner took over, in their words. */
+const TAKEOVER_VIA: Record<string, string> = {
+  whatsapp_app: "you replied from your WhatsApp app",
+  dashboard:    "you replied from here",
+  owner_relay:  "you replied through WhatsApp",
+};
 
 function waLink(phone: string): string {
   const digits = phone.replace(/[^\d]/g, "");
@@ -366,8 +390,37 @@ export async function LeadDetail({
                 body={msg.body}
                 channel={msg.channel}
                 time={fmtTime(msg.sentAt)}
+                label={msg.direction === "OUTBOUND" ? senderLabel(msg.metadata) : undefined}
               />
             ))}
+          </div>
+        )}
+
+        {/* Human takeover — the AI is standing back on this lead (humanTakeover.ts) */}
+        {lead.aiPausedAt && (
+          <div className="mt-3 px-3 py-2.5 bg-blue-50 border border-blue-200 rounded-lg space-y-2">
+            <p className="text-sm font-semibold text-blue-900">
+              🙋 You&apos;re handling this lead — the AI is paused
+            </p>
+            <p className="text-xs text-blue-800 leading-relaxed">
+              Paused {fmtDateTime(lead.aiPausedAt)} because{" "}
+              {TAKEOVER_VIA[lead.aiPausedReason ?? ""] ?? "you replied to them"}. Their messages
+              still appear here, but the AI won&apos;t answer, score them or send reminders until
+              you hand it back.
+            </p>
+            <form
+              action={async () => {
+                "use server";
+                await resumeAiOnLead(leadId, targetOrgId);
+              }}
+            >
+              <button
+                type="submit"
+                className="px-3.5 py-1.5 rounded-full text-sm font-semibold border border-blue-300 bg-white text-blue-800 hover:bg-blue-100 active:scale-[.97] transition-all"
+              >
+                Let AI continue
+              </button>
+            </form>
           </div>
         )}
 

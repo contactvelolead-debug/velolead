@@ -197,6 +197,13 @@ model Lead {
   qualifiedAt     DateTime?
   assignedAt      DateTime? // set when the lead is routed to a rep
 
+  // Human takeover — set when a PERSON replies to this lead (phone app echo,
+  // dashboard reply, or WhatsApp relay). While set, the AI does not classify,
+  // reply, offer slots or send follow-ups; the owner hands it back from the lead
+  // page. NULL = AI active. See src/core/leads/humanTakeover.ts.
+  aiPausedAt     DateTime?
+  aiPausedReason String? // "whatsapp_app" | "dashboard" | "owner_relay"
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -422,6 +429,9 @@ enum EventType {
   APPOINTMENT_CANCELLED   // owner or lead cancelled a confirmed appointment
   APPOINTMENT_REMINDED    // a -24h / -2h reminder was delivered (see meta.kind)
   APPOINTMENT_NO_CAPACITY // booking on, but no slot was offerable — see meta.reason
+  // ── Human takeover ───────────────────────────────────────────────────────
+  HUMAN_TAKEOVER // a person replied to the lead — AI paused; see meta.via
+  AI_RESUMED     // the owner handed the conversation back to the AI
 }
 
 enum AppointmentStatus {

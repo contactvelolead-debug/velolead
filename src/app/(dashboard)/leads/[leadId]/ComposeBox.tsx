@@ -78,8 +78,8 @@ export function ComposeBox({ leadId, targetOrgId }: { leadId: string; targetOrgI
       </div>
       <p className="text-[11px] text-gray-400">
         {targetOrgId
-          ? "Sends from this client's WhatsApp number (within the 24-hour reply window)"
-          : "Sends from your connected WhatsApp number (within the 24-hour reply window)"}
+          ? "Sends from this client's WhatsApp number (within the 24-hour reply window). Replying pauses the AI on this lead."
+          : "Sends from your connected WhatsApp number (within the 24-hour reply window). Replying pauses the AI on this lead."}
       </p>
     </div>
   );

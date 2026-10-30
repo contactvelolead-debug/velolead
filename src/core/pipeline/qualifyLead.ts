@@ -16,6 +16,7 @@ import { loadBusinessKnowledge } from "@/core/org/loadBusinessKnowledge";
 import type { BusinessKnowledge } from "@/core/org/businessProfile";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
 import { isOptedOut } from "@/core/leads/optOut";
+import { isAiPaused } from "@/core/leads/humanTakeover";
 import type { WhatsAppSendCreds } from "@/messaging/whatsapp/waCreds";
 import { alertSalesperson } from "@/core/pipeline/alertSalesperson";
 import { proposeAppointment } from "@/core/pipeline/proposeAppointment";
@@ -62,6 +63,16 @@ export async function qualifyLead({ leadId }: { leadId: string }): Promise<void>
   // a form lead still needs their reply, and an outbound-only lead is still skipped.
   if (!messages.some((m) => m.direction === "INBOUND")) {
     logger.info({ leadId, messageCount: messages.length }, "qualifyLead: no inbound message yet — skipping");
+    return;
+  }
+
+  // ── A person has taken over this conversation ─────────────────────────────
+  // The owner replied by hand (phone app, dashboard or relay). Their message is
+  // already saved by saveReply, so it shows in the dashboard; the AI must not
+  // classify, answer or offer slots on top of a human — and spends nothing.
+  // Cleared by "Let AI continue" on the lead page. See humanTakeover.ts.
+  if (isAiPaused(lead)) {
+    logger.info({ leadId, via: lead.aiPausedReason }, "qualifyLead: human has taken over — AI paused, skipping");
     return;
   }
 

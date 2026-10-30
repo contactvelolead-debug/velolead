@@ -36,6 +36,7 @@ import { db } from "@/db/prisma";
 import type { LeadStatus } from "@prisma/client";
 import { sendWAText } from "@/messaging/whatsapp/sendWaText";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
+import { markHumanTakeover } from "@/core/leads/humanTakeover";
 import type { WhatsAppSendCreds } from "@/messaging/whatsapp/waCreds";
 import { formatSlotLabel, formatSlotLabelEn } from "@/core/booking/generateSlots";
 import { logger } from "@/lib/logger";
@@ -136,7 +137,15 @@ async function relayToLead(
         metadata:       { channelMessageId: waId, source: "owner_relay" },
       },
     });
-    return `✓ Sent to ${lead.name ?? "lead"} via WhatsApp.`;
+    // The owner is now talking to this lead in their own words — pause the AI
+    // there (humanTakeover.ts). Delivered already, so a failure here must not
+    // turn the owner's ack into an error; it is logged and the ack still goes.
+    try {
+      await markHumanTakeover({ orgId: lead.orgId, leadId: lead.id, via: "owner_relay" });
+    } catch (err) {
+      logger.error({ leadId: lead.id, err: String(err) }, "relayToLead: could not record human takeover — AI not paused");
+    }
+    return `✓ Sent to ${lead.name ?? "lead"} via WhatsApp. AI paused on this lead — resume it from the dashboard.`;
   }
 
   return `Could not deliver — lead's WhatsApp session may have expired (> 24 h since last reply). Open the lead in the dashboard to send a new message.`;

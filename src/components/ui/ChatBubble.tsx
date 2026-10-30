@@ -8,6 +8,8 @@ interface ChatBubbleProps {
   channel?: string;
   /** Formatted time string */
   time?: string;
+  /** Who sent an outbound message, e.g. "AI" or "You · WhatsApp app" */
+  label?: string;
 }
 
 /**
@@ -15,7 +17,7 @@ interface ChatBubbleProps {
  * Inbound: left-aligned, grey background.
  * Outbound: right-aligned, brand teal background.
  */
-export function ChatBubble({ direction, body, channel, time }: ChatBubbleProps) {
+export function ChatBubble({ direction, body, channel, time, label }: ChatBubbleProps) {
   const out = direction === "outbound";
   return (
     <div className={cn("flex", out ? "justify-end" : "justify-start")}>
@@ -28,14 +30,14 @@ export function ChatBubble({ direction, body, channel, time }: ChatBubbleProps) 
         )}
       >
         <p className="whitespace-pre-wrap break-words">{body}</p>
-        {(channel || time) && (
+        {(label || channel || time) && (
           <p
             className={cn(
               "text-[11px] mt-1",
               out ? "text-white/60 text-right" : "text-gray-400",
             )}
           >
-            {[channel, time].filter(Boolean).join(" · ")}
+            {[label, channel, time].filter(Boolean).join(" · ")}
           </p>
         )}
       </div>

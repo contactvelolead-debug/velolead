@@ -1,11 +1,13 @@
 /**
  * GET  — Meta hub.challenge for WABA messages subscription
- * POST — inbound WhatsApp messages (lead replies + owner commands)
+ * POST — inbound WhatsApp messages (lead replies + owner commands), and
+ *        smb_message_echoes: what the owner sent from the WhatsApp Business app on
+ *        a coexistence number (recorded on the lead; pauses the AI there).
  *
  * Register this URL in Meta for Developers → your app → WhatsApp → Configuration:
  *   Callback URL: https://velolead.onrender.com/api/replies/whatsapp
  *   Verify Token: META_VERIFY_TOKEN (same as leadgen webhook)
- *   Webhook fields: messages
+ *   Webhook fields: messages, smb_message_echoes (the second only on coexistence)
  *
  * Fast path (< 2 s): verify → identify sender → save Message → enqueue job → 200.
  * All slow work (Claude classification, relay send) happens in the worker.
@@ -14,6 +16,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { verifySignature } from "@/sources/meta/verifySignature";
 import { handleInboundMessage } from "@/core/leads/handleInboundMessage";
+import { handleOwnerEcho } from "@/core/leads/handleOwnerEcho";
 import { rateLimit, clientIp } from "@/lib/rateLimit";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
@@ -61,8 +64,21 @@ const waChangeSchema = z.object({
     contacts:  z.array(z.object({ profile: z.object({ name: z.string() }) })).optional(),
     messages:  z.array(waMessageSchema).optional(),
     statuses:  z.array(z.unknown()).optional(),  // delivery receipts — ignored
+    // smb_message_echoes (coexistence): what the owner sent from the WhatsApp
+    // Business app. Kept as unknown here and parsed one by one below, so a single
+    // unexpected echo can never fail the envelope and drop real lead replies.
+    message_echoes: z.array(z.unknown()).optional(),
   }),
 });
+
+// One echo. `to` is the customer — present only on echoes, which is how they
+// are told apart from inbound messages. passthrough: tolerate extra fields.
+const waEchoSchema = z.object({
+  to:   z.string(),
+  id:   z.string(),
+  type: z.string().optional(),
+  text: z.object({ body: z.string() }).optional(),
+}).passthrough();
 
 const waPayloadSchema = z.object({
   object: z.string(),
@@ -112,6 +128,33 @@ export async function POST(req: NextRequest) {
 
   for (const entry of parsed.data.entry) {
     for (const change of entry.changes) {
+      // ── Owner replied from their phone (coexistence) ──────────────────────
+      // Never routed through handleInboundMessage: `from` is the business number,
+      // and an echo is not a customer speaking. See handleOwnerEcho.
+      if (change.field === "smb_message_echoes") {
+        const raw = change.value.message_echoes ?? change.value.messages ?? [];
+        for (const item of raw) {
+          const echo = waEchoSchema.safeParse(item);
+          if (!echo.success) {
+            reportError(new Error("WhatsApp echo: unrecognised shape"), {
+              route:  "replies/whatsapp",
+              errors: echo.error.flatten(),
+              alert:  "owner-echo-unparseable",
+              impact: "An owner reply sent from the WhatsApp app was not recorded, and the AI was not paused for it.",
+            });
+            continue;
+          }
+          await handleOwnerEcho({
+            businessNumberKey: change.value.metadata?.phone_number_id,
+            toPhone:           echo.data.to,
+            text:              echo.data.text?.body ?? null,
+            messageType:       echo.data.type ?? "message",
+            providerMessageId: echo.data.id,
+          });
+        }
+        continue;
+      }
+
       if (change.field !== "messages") continue;
       const { messages, statuses, metadata } = change.value;
       if (statuses) continue; // delivery receipts — nothing to do

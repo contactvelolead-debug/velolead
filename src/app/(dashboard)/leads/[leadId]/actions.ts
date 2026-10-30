@@ -9,6 +9,7 @@ import { sendWAText } from "@/messaging/whatsapp/sendWaText";
 import { hasWhatsApp } from "@/messaging/whatsapp/waCreds";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
 import { isOptedOut } from "@/core/leads/optOut";
+import { markHumanTakeover, resumeAi } from "@/core/leads/humanTakeover";
 import { db } from "@/db/prisma";
 import { reportError } from "@/lib/reportError";
 
@@ -189,6 +190,30 @@ export async function sendMessage(
     return { notice: "Sent — but we couldn't save it to the conversation below. Please don't send it again." };
   }
 
+  // A person is now handling this lead — the AI steps back until "Let AI
+  // continue". Best-effort for the same reason as the save above: the message is
+  // delivered, so nothing here may tell the owner it failed.
+  try {
+    await markHumanTakeover({ orgId, leadId, via: "dashboard" });
+  } catch (err) {
+    reportError(err, {
+      action: "sendMessage",
+      leadId,
+      alert:  "human-takeover-not-recorded",
+      impact: "The owner replied, but the AI was not paused and may also answer this lead.",
+    });
+  }
+
   revalidatePath(paths.detail);
   return {};
+}
+
+/** "Let AI continue" — hand a lead the owner took over back to the AI. */
+export async function resumeAiOnLead(leadId: string, targetOrgId?: string): Promise<void> {
+  // Same org resolution as every other lead action: own org, or a client the
+  // caller's agency manages (the returned orgId, never the input).
+  const { orgId, managed } = await resolveLeadOrg(targetOrgId);
+  await resumeAi({ orgId, leadId });
+  const paths = leadPaths(orgId, leadId, managed);
+  revalidatePath(paths.detail);
 }

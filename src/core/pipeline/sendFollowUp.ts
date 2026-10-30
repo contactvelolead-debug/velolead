@@ -20,6 +20,7 @@ import { resolveChannel } from "@/messaging";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
 import { cleanLeadName } from "@/core/leads/leadName";
 import { isOptedOut } from "@/core/leads/optOut";
+import { isAiPaused } from "@/core/leads/humanTakeover";
 import { pickTemplate } from "@/messaging/whatsapp/waCreds";
 import { getDefaultTemplate, renderTemplate } from "@/messaging/whatsapp/defaultTemplates";
 import { env } from "@/lib/env";
@@ -84,7 +85,9 @@ export async function sendFollowUp({ followUpStepId }: { followUpStepId: string 
   // ── 3. Late-cancellation guard ────────────────────────────────────────────
   // saveReply() should have set cancelledAt, but handle races here too.
   // If the lead has progressed past CONTACTED they have replied.
-  if (!["NEW", "CONTACTED"].includes(lead.status)) {
+  // Likewise when a person has taken the conversation over (markHumanTakeover
+  // cancels pending steps, but a step claimed in the same instant lands here).
+  if (!["NEW", "CONTACTED"].includes(lead.status) || isAiPaused(lead)) {
     await db.followUpStep.update({
       where: { id: followUpStepId },
       data:  { sentAt: null, cancelledAt: new Date() },

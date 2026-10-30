@@ -20,6 +20,7 @@ import { resolveOwnerAlertPhone, ownerNumberIsBusinessNumber } from "@/core/org/
 import { ownerWhatsappEnvDefault } from "@/core/org/ownerEnvFallback";
 import { resolveNudgeConfig, isQuietHour, nextAllowedSendTime } from "@/core/org/nudgeConfig";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
+import { isAiPaused } from "@/core/leads/humanTakeover";
 import { hasWhatsApp } from "@/messaging/whatsapp/waCreds";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
@@ -44,6 +45,12 @@ export async function nudgeOwner({ leadId, attempt }: NudgeOwnerPayload): Promis
   }
   if (HANDLED_STATUSES.has(lead.status)) {
     logger.info({ leadId, status: lead.status, attempt }, "nudgeOwner: lead handled — stopping reminders");
+    return;
+  }
+  // The owner is already talking to this lead themselves (humanTakeover.ts) —
+  // re-pinging them to "call this lead" would be noise.
+  if (isAiPaused(lead)) {
+    logger.info({ leadId, attempt, via: lead.aiPausedReason }, "nudgeOwner: owner has taken over the conversation — stopping reminders");
     return;
   }
   if (attempt > cfg.maxAttempts) {

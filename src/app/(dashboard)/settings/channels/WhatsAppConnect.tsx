@@ -849,6 +849,23 @@ function ConnectForm({
         </fieldset>
       )}
 
+      {/* Coexistence: the owner keeps answering from the WhatsApp Business app.
+          We only see those replies (and pause the AI) if Meta sends the echoes. */}
+      {!isGupshup && mode === "coexistence" && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 space-y-1.5">
+          <p className="text-xs font-semibold text-blue-900">
+            Replying from your phone? Turn on one more webhook field
+          </p>
+          <p className="text-xs text-blue-800 leading-relaxed">
+            In Meta for Developers → your app → WhatsApp → Configuration → Webhook fields,
+            subscribe to <code className="font-mono">smb_message_echoes</code> as well as{" "}
+            <code className="font-mono">messages</code>. Then when you reply to a lead from the
+            WhatsApp Business app, Velolead shows your message on that lead and pauses the AI
+            there, so you and the AI never answer at the same time.
+          </p>
+        </div>
+      )}
+
       {/* ── Identity fields ─────────────────────────────────────────────────── */}
       {isGupshup ? (
         <>
@@ -876,6 +893,14 @@ function ConnectForm({
               <CopyField value={inboundCallbackUrl} mono />
             </div>
           )}
+
+          {/* Gupshup has no documented echo of messages sent from a phone, so a
+              phone reply is invisible to us — say so, and give the working path. */}
+          <p className="text-xs text-gray-500 leading-relaxed">
+            To talk to a lead yourself, reply from the lead&apos;s page in Velolead — that pauses
+            the AI on that lead so you don&apos;t both answer. Replies typed elsewhere aren&apos;t
+            seen by Velolead.
+          </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField label="Gupshup App Name" htmlFor="gs-app" required hint="Exactly as shown in Gupshup (case-sensitive).">
