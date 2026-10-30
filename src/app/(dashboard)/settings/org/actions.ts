@@ -7,7 +7,7 @@ import { Prisma } from "@prisma/client";
 import { requireAdmin, AdminRequiredError } from "@/auth/requireAdmin";
 import { requireManagedOrg, ManagedOrgAccessError } from "@/auth/requireManagedOrg";
 import { db } from "@/db/prisma";
-import { normalizeWaNumber } from "@/core/org/ownerNotify";
+import { normalizeWaNumber, businessNumbersOf } from "@/core/org/ownerNotify";
 
 const settingsSchema = z.object({
   name:                z.string().min(1).max(100),
@@ -104,17 +104,8 @@ export async function updateOrgSettings(formData: FormData): Promise<void> {
         where:  { orgId },
         select: { displayPhoneNumber: true, providerConfig: true },
       });
-      const cfg = wa?.providerConfig && typeof wa.providerConfig === "object" && !Array.isArray(wa.providerConfig)
-        ? (wa.providerConfig as Record<string, unknown>)
-        : null;
-      const businessNumbers = [
-        wa?.displayPhoneNumber,
-        typeof cfg?.sourceNumber === "string" ? cfg.sourceNumber : null,
-      ]
-        .map((n) => normalizeWaNumber(n ?? ""))
-        .filter(Boolean);
-
-      if (businessNumbers.includes(normalised)) {
+      // Same definition every owner send uses (resolveOwnerAlertPhone).
+      if (businessNumbersOf(wa).includes(normalised)) {
         redirect(
           (managed ? `/agency/client/${orgId}/settings` : "/settings/org") + "?error=owner_is_business",
         );

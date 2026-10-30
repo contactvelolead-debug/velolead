@@ -27,7 +27,7 @@ import type { WhatsAppReferral } from "@/sources/whatsapp/whatsappInboundSource"
 import { screenInboundMessage } from "@/ai/inboundScreener";
 import { loadBusinessKnowledge } from "@/core/org/loadBusinessKnowledge";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
-import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
+import { resolveOwnerAlertPhone } from "@/core/org/ownerNotify";
 import { ownerWhatsappEnvDefault } from "@/core/org/ownerEnvFallback";
 import { sendWAText } from "@/messaging/whatsapp/sendWaText";
 import { getLeadUsage } from "@/core/billing/usage";
@@ -141,10 +141,10 @@ async function notifyOwnerOfNonEnquiry(
   senderName: string | null | undefined,
   text: string,
 ): Promise<void> {
-  const ownerPhone = resolveOwnerWhatsappNumber(orgConfig, ownerWhatsappEnvDefault());
+  const waCreds    = await getOrgWhatsAppCreds(orgId);
+  // Null when unset OR when it is the business number itself (undeliverable).
+  const ownerPhone = resolveOwnerAlertPhone(orgConfig, ownerWhatsappEnvDefault(), waCreds);
   if (!ownerPhone) return;
-
-  const waCreds = await getOrgWhatsAppCreds(orgId);
   const who     = senderName?.trim() || "Someone";
   const snippet = text.trim().slice(0, 80) + (text.trim().length > 80 ? "…" : "");
   const appUrl  = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");

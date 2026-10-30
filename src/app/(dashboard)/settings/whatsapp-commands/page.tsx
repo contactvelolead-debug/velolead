@@ -3,7 +3,7 @@ import { env } from "@/lib/env";
 import { PageHeader, Card, Badge } from "@/components/ui";
 import type { BadgeVariant } from "@/components/ui";
 import { db } from "@/db/prisma";
-import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
+import { resolveOwnerWhatsappNumber, ownerNumberIsBusinessNumber } from "@/core/org/ownerNotify";
 import { ownerWhatsappEnvDefault } from "@/core/org/ownerEnvFallback";
 
 export const dynamic = "force-dynamic";
@@ -55,11 +55,15 @@ export default async function WhatsAppCommandsPage() {
   // told it had not, and the page then explained why commands would not work when
   // in fact they would. The env default is dev-only anyway — resolveWaTransport
   // refuses it in production — so it can never be the truth for a real customer.
-  const org = await db.organization.findUnique({
-    where:  { id: orgId },
-    select: { config: true },
-  });
+  const [org, wa] = await Promise.all([
+    db.organization.findUnique({ where: { id: orgId }, select: { config: true } }),
+    db.whatsAppAccount.findUnique({ where: { orgId }, select: { displayPhoneNumber: true, providerConfig: true } }),
+  ]);
   const ownerSet = Boolean(resolveOwnerWhatsappNumber(org?.config ?? null, ownerWhatsappEnvDefault()));
+  // Commands are sent FROM the owner's phone TO the business number. When the two
+  // are the same number there is nothing to send to, so commands cannot work.
+  const sameAsBusiness = ownerNumberIsBusinessNumber(org?.config ?? null, ownerWhatsappEnvDefault(), wa);
+  const commandsLive   = ownerSet && !sameAsBusiness;
 
   return (
     <div className="space-y-5">
@@ -71,15 +75,17 @@ export default async function WhatsAppCommandsPage() {
       {/* Owner number status */}
       <div
         className={`flex items-center gap-2 px-4 py-3 rounded-xl text-sm ${
-          ownerSet
+          commandsLive
             ? "bg-green-50 border border-green-200 text-green-700"
             : "bg-amber-50 border border-amber-200 text-amber-800"
         }`}
       >
-        {ownerSet ? (
+        {commandsLive ? (
           <>✓ Owner WhatsApp number is configured. Commands are live.</>
+        ) : sameAsBusiness ? (
+          <>⚠ Your owner number is the same as your business WhatsApp number, so commands can&apos;t reach us. Mark leads won or lost from the <strong>Leads</strong> page, or set your personal number in <strong>Settings → Organisation</strong>.</>
         ) : (
-          <>⚠ No owner WhatsApp number set. Configure it in <strong>Channels</strong> to enable commands.</>
+          <>⚠ No owner WhatsApp number set. Add it in <strong>Settings → Organisation</strong> to enable commands.</>
         )}
       </div>
 

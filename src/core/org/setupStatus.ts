@@ -19,7 +19,7 @@ import { db } from "@/db/prisma";
 import { env } from "@/lib/env";
 import { resolveBillingState } from "@/core/billing/billingScope";
 import { bookingIntentEnabled, resolveBookingConfig } from "@/core/org/bookingConfig";
-import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
+import { resolveOwnerWhatsappNumber, ownerNumberIsBusinessNumber } from "@/core/org/ownerNotify";
 import { ownerWhatsappEnvDefault } from "@/core/org/ownerEnvFallback";
 import { TEMPLATE_STATUS_SELF_MANAGED, TEMPLATE_STATUS_PROVISION_FAILED } from "@/messaging/whatsapp/waCreds";
 
@@ -66,7 +66,7 @@ export async function getOrgSetupStatus(orgId: string): Promise<OrgSetupStatus> 
     }),
     db.whatsAppAccount.findUnique({
       where:  { orgId },
-      select: { provider: true, providerConfig: true, status: true, connectedAt: true },
+      select: { provider: true, providerConfig: true, status: true, connectedAt: true, displayPhoneNumber: true },
     }),
     // Trial belongs to the PAYING org — an agency's client inherits its countdown
     // instead of showing none. A solo customer resolves to itself.
@@ -108,7 +108,7 @@ export async function getOrgSetupStatus(orgId: string): Promise<OrgSetupStatus> 
 
 function resolveSetupNotice(
   orgConfig: unknown,
-  wa: { provider: string; providerConfig: unknown; status: string; connectedAt?: Date | null } | null,
+  wa: { provider: string; providerConfig: unknown; status: string; connectedAt?: Date | null; displayPhoneNumber?: string | null } | null,
   everReceivedReply = true,
 ): SetupNotice | null {
   // 1. No WhatsApp at all → nothing in the pipeline can send. Most blocking.
@@ -236,6 +236,21 @@ function resolveSetupNotice(
       title:    "Add your WhatsApp number for hot-lead alerts",
       body:     "Hot leads are currently emailed instead of pushed to your phone. Add your number to get them on WhatsApp with a call-now button.",
       ctaLabel: "Add my number",
+      ctaHref:  "/settings/org",
+    };
+  }
+
+  // 4b. The alert number IS the business number. WhatsApp cannot deliver a
+  //     message from a number to itself, so every owner send skips WhatsApp
+  //     (resolveOwnerAlertPhone) and hot leads arrive by email. Easy to reach:
+  //     onboarding saves this number before WhatsApp is connected. Say so plainly
+  //     instead of letting the owner wonder why their phone stays quiet.
+  if (ownerNumberIsBusinessNumber(orgConfig, ownerWhatsappEnvDefault(), wa)) {
+    return {
+      severity: "warning",
+      title:    "Hot-lead alerts are coming to your email",
+      body:     "Your alert number is the same as your business WhatsApp number, and WhatsApp can't send a message from a number to itself. Your leads are still answered, and every conversation is on your Leads page. To get alerts on WhatsApp too, enter your own personal WhatsApp number.",
+      ctaLabel: "Change alert number",
       ctaHref:  "/settings/org",
     };
   }

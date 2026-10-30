@@ -179,8 +179,8 @@ test("B4 [source]: a nudge that cannot be delivered records a FAILED event, not 
   assert.match(s, /!ownerPhone \|\| !hasWhatsApp\(waCreds\)[\s\S]{0,600}?type: "FAILED"/,
     "an undeliverable nudge writes FAILED on the lead");
   assert.match(s, /step:\s*"owner_nudge"/);
-  assert.match(s, /reason: !ownerPhone \? "no_owner_number" : "no_whatsapp_credentials"/,
-    "and says which of the two it was");
+  assert.match(s, /reason: ownerPhone\s*\?\s*"no_whatsapp_credentials"[\s\S]{0,300}?"owner_number_is_business_number"[\s\S]{0,200}?"no_owner_number"/,
+    "and says which it was — including an owner number that is the business number");
 });
 
 // ── B5: the AI books only owner-authorised time ─────────────────────────────

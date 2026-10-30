@@ -16,7 +16,7 @@ import { db } from "@/db/prisma";
 import { boss, bossReady } from "@/queue/boss";
 import { JOB_NAMES, type NudgeOwnerPayload } from "@/queue/jobs";
 import { sendWhatsAppOwnerAlert, extractEnquiry } from "@/core/pipeline/alertSalesperson";
-import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
+import { resolveOwnerAlertPhone, ownerNumberIsBusinessNumber } from "@/core/org/ownerNotify";
 import { ownerWhatsappEnvDefault } from "@/core/org/ownerEnvFallback";
 import { resolveNudgeConfig, isQuietHour, nextAllowedSendTime } from "@/core/org/nudgeConfig";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
@@ -76,8 +76,8 @@ export async function nudgeOwner({ leadId, attempt }: NudgeOwnerPayload): Promis
   }
 
   // ── Re-ping the owner on WhatsApp ────────────────────────────────────────
-  const ownerPhone = resolveOwnerWhatsappNumber(lead.org.config, ownerWhatsappEnvDefault());
   const waCreds    = await getOrgWhatsAppCreds(lead.orgId);
+  const ownerPhone = resolveOwnerAlertPhone(lead.org.config, ownerWhatsappEnvDefault(), waCreds);
   if (!ownerPhone || !hasWhatsApp(waCreds)) {
     // This ENDS the chain permanently, on a HOT lead. A log line alone left the
     // lead looking like it was being chased when nothing would ever chase it
@@ -89,7 +89,11 @@ export async function nudgeOwner({ leadId, attempt }: NudgeOwnerPayload): Promis
         orgId: lead.orgId, leadId, type: "FAILED",
         meta: {
           step:   "owner_nudge",
-          reason: !ownerPhone ? "no_owner_number" : "no_whatsapp_credentials",
+          reason: ownerPhone
+            ? "no_whatsapp_credentials"
+            : ownerNumberIsBusinessNumber(lead.org.config, ownerWhatsappEnvDefault(), waCreds)
+              ? "owner_number_is_business_number" // can't message a number from itself
+              : "no_owner_number",
           attempt,
         },
       },

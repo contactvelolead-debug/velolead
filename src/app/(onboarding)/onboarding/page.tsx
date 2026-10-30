@@ -150,7 +150,9 @@ function WhatsAppStep({ errorMsg }: { errorMsg: string | null }) {
             />
           </div>
           <p className="text-xs text-gray-400">
-            The number you actually use on WhatsApp. You can change it later in Settings.
+            Your own personal WhatsApp number. If your business has only one WhatsApp number,
+            use the skip link below — WhatsApp can&apos;t send a message from a number to itself, so
+            alerts will come to your email instead. You can change this later in Settings.
           </p>
         </div>
 

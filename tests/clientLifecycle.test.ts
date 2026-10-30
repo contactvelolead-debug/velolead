@@ -122,18 +122,21 @@ test("the owner's alert number cannot be the business's own sending number", () 
     new URL("../src/app/(dashboard)/settings/org/actions.ts", import.meta.url), "utf8",
   );
 
-  // Both shapes a business number is stored in must be compared.
+  // Both shapes a business number is stored in must be compared. The comparison
+  // now lives in businessNumbersOf (ownerNotify.ts), shared with every owner send.
+  const notify = readFileSync(new URL("../src/core/org/ownerNotify.ts", import.meta.url), "utf8");
   assert.match(actions, /displayPhoneNumber: true, providerConfig: true/);
-  assert.match(actions, /typeof cfg\?\.sourceNumber === "string"/);
-  assert.match(actions, /businessNumbers\.includes\(normalised\)/);
+  assert.match(notify, /wa\.displayPhoneNumber/);
+  assert.match(notify, /typeof cfg\?\.sourceNumber === "string"/);
+  assert.match(actions, /businessNumbersOf\(wa\)\.includes\(normalised\)/);
   assert.match(actions, /\?error=owner_is_business/);
 
   // Compared AFTER normalisation, or "+91 98765 43210" would slip past
   // "919876543210" and reintroduce the exact failure.
   const normalised = actions.indexOf("const normalised = normalizeWaNumber");
-  const compare    = actions.indexOf("businessNumbers.includes(normalised)");
+  const compare    = actions.indexOf("businessNumbersOf(wa).includes(normalised)");
   assert.ok(normalised > 0 && compare > normalised);
-  assert.match(actions, /\.map\(\(n\) => normalizeWaNumber\(n \?\? ""\)\)/);
+  assert.match(notify, /\.map\(\(n\) => normalizeWaNumber\(n \?\? ""\)\)/);
 });
 
 test("both settings pages explain that refusal instead of failing silently", () => {

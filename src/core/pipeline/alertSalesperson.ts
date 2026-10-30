@@ -10,7 +10,7 @@
  */
 import { db } from "@/db/prisma";
 import { emailChannel } from "@/messaging/email/resendChannel";
-import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
+import { resolveOwnerAlertPhone } from "@/core/org/ownerNotify";
 import { ownerWhatsappEnvDefault } from "@/core/org/ownerEnvFallback";
 import { resolveOwnerEmailRecipient } from "@/core/org/ownerAlertEmail";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
@@ -65,10 +65,12 @@ export async function alertSalesperson({ leadId }: AlertPayload): Promise<void> 
   // ── 4. Try WhatsApp owner alert first ─────────────────────────────────────
   // Destination resolves from THIS lead's org first; env.OWNER_WHATSAPP_NUMBER is
   // only a last-resort default, never the primary routing target (multi-tenant).
-  const ownerPhone = resolveOwnerWhatsappNumber(lead.org.config, ownerWhatsappEnvDefault());
   // The alert goes from THIS org's own WhatsApp number (env fallback in dev only),
   // never another org's identity.
   const waCreds = await getOrgWhatsAppCreds(lead.orgId);
+  // Null when the owner's number IS the business number — WhatsApp cannot deliver
+  // a message to itself, so the alert goes straight to the email fallback below.
+  const ownerPhone = resolveOwnerAlertPhone(lead.org.config, ownerWhatsappEnvDefault(), waCreds);
   let alertedVia: "whatsapp" | "email" | null = null;
   // Stored in the ALERTED event so inbound WA replies can be matched back to this lead
   let ownerWaMessageId: string | undefined;

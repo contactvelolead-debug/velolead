@@ -27,7 +27,7 @@ import { db } from "@/db/prisma";
 import { emailChannel } from "@/messaging/email/resendChannel";
 import { sendWAText } from "@/messaging/whatsapp/sendWaText";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
-import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
+import { resolveOwnerAlertPhone } from "@/core/org/ownerNotify";
 import { ownerWhatsappEnvDefault } from "@/core/org/ownerEnvFallback";
 import { resolveOwnerEmailRecipient } from "@/core/org/ownerAlertEmail";
 import { getLeadUsage } from "@/core/billing/usage";
@@ -164,9 +164,10 @@ export async function sendWarmDigestForOrg(orgId: string, now = new Date()): Pro
 
   // ── 1. WhatsApp free-form (works while the owner's 24h window is open) ────
   let sentVia: "whatsapp" | "email" | null = null;
-  const ownerPhone = resolveOwnerWhatsappNumber(org.config, ownerWhatsappEnvDefault());
+  const waCreds    = await getOrgWhatsAppCreds(orgId);
+  // Null when unset OR when it is the business number itself → email below.
+  const ownerPhone = resolveOwnerAlertPhone(org.config, ownerWhatsappEnvDefault(), waCreds);
   if (ownerPhone) {
-    const waCreds = await getOrgWhatsAppCreds(orgId);
     const waId = await sendWAText(ownerPhone, buildWhatsAppBody(listed, total, appUrl), waCreds);
     if (waId) sentVia = "whatsapp";
   }

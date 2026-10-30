@@ -31,7 +31,7 @@ import {
   bookingTemplatesApproved,
   type WhatsAppSendCreds,
 } from "@/messaging/whatsapp/waCreds";
-import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
+import { resolveOwnerAlertPhone } from "@/core/org/ownerNotify";
 import { ownerWhatsappEnvDefault } from "@/core/org/ownerEnvFallback";
 import { boss, bossReady } from "@/queue/boss";
 import { JOB_NAMES } from "@/queue/jobs";
@@ -105,7 +105,8 @@ async function notifyOwnerBooked(
   now:      Date,
   waCreds:  WhatsAppSendCreds | null,
 ): Promise<"whatsapp_text" | "template" | null> {
-  const ownerPhone = resolveOwnerWhatsappNumber(lead.org.config, ownerWhatsappEnvDefault());
+  // Null when unset OR when it is the business number itself (undeliverable).
+  const ownerPhone = resolveOwnerAlertPhone(lead.org.config, ownerWhatsappEnvDefault(), waCreds);
   if (!ownerPhone) return null;
 
   const label   = formatSlotLabelEn(slot, now);
