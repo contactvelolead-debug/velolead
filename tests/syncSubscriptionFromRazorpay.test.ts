@@ -63,7 +63,7 @@ test("a first purchase Razorpay reports paid is applied as subscription.activate
   assert.equal(h.applied.length, 1);
   assert.equal(h.applied[0].payload.event, "subscription.activated", "the webhook's own ACTIVE transition");
   assert.equal(h.applied[0].payload.payload.subscription?.entity.id, "sub_NEW");
-  assert.equal(h.applied[0].eventId, pullEventId("sub_NEW"));
+  assert.equal(h.applied[0].eventId, pullEventId("sub_NEW", 1_761_800_000));
 });
 
 test("a pending plan change past the grace period is pulled and applied", async () => {
@@ -162,18 +162,36 @@ test("repeated pulls apply once — a refreshing customer cannot double-apply", 
   assert.equal(h.applied.length, 1);
 });
 
+test("a NEW paid billing period can be activated again — halted, recovered, webhook missing", async () => {
+  // Period 1 activated by a pull.
+  const h = harness(freshRow, { sub_NEW: entity({ current_start: 1_761_800_000 }) });
+  assert.equal((await syncSubscriptionFromRazorpay("org_1", h.deps)).kind, "activated");
+
+  // A charge fails (row goes HALTED via webhook), then Razorpay retries it and
+  // succeeds — a new period — but that "charged" webhook never arrives.
+  const recovered = harness({ ...freshRow, status: "HALTED" }, { sub_NEW: entity({ current_start: 1_764_400_000 }) });
+  for (const id of Array.from(h.claimed)) recovered.claimed.add(id); // same ProcessedWebhookEvent table
+  const r = await syncSubscriptionFromRazorpay("org_1", recovered.deps);
+  assert.equal(r.kind, "activated", "the new period is not blocked by the old period's claim");
+  assert.equal(recovered.applied[0].eventId, pullEventId("sub_NEW", 1_764_400_000));
+
+  // …and within one period it still applies only once.
+  assert.equal(pullEventId("sub_NEW", 1_764_400_000), pullEventId("sub_NEW", 1_764_400_000));
+  assert.notEqual(pullEventId("sub_NEW", 1_761_800_000), pullEventId("sub_NEW", 1_764_400_000));
+});
+
 test("a failed apply releases the claim, so the next pull can still activate", async () => {
   const h = harness(freshRow, { sub_NEW: entity() });
   h.failNextApply();
   await assert.rejects(syncSubscriptionFromRazorpay("org_1", h.deps), /db down/);
-  assert.deepEqual(h.released, [pullEventId("sub_NEW")]);
+  assert.deepEqual(h.released, [pullEventId("sub_NEW", 1_761_800_000)]);
   assert.equal(h.claimed.size, 0);
 });
 
 test("a real webhook after a pull is still processed, and cannot run the cutover twice", () => {
   // The pull's id can never collide with a Razorpay event id, so the webhook
   // route's own idempotency row is not pre-empted and the event is applied…
-  assert.match(pullEventId("sub_NEW"), /^pull:/);
+  assert.match(pullEventId("sub_NEW", 1_761_800_000), /^pull:/);
   // …and applying it again is harmless: the cutover (the only step that cancels
   // anything) runs only while pendingRazorpaySubId equals the event's id, and the
   // first application cleared it.

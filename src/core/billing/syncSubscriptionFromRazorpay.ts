@@ -28,8 +28,12 @@
  *   refuses an entity whose notes.orgId is not this org.
  * • IDEMPOTENT. The webhook route claims Razorpay's event id in
  *   ProcessedWebhookEvent before applying; we claim a deterministic synthetic id,
- *   `pull:<subId>:activated`, the same way, and release it on failure. So repeated
- *   pulls (a customer refreshing /billing, the nightly sweep) apply once. The
+ *   `pull:<subId>:activated:<current_start>`, the same way, and release it on
+ *   failure. So repeated pulls (a customer refreshing /billing, the nightly sweep)
+ *   apply once PER PAID BILLING PERIOD. Keying on the subscription alone made it
+ *   once per subscription for ever: one that halted on a failed charge and then
+ *   recovered could never be re-activated by a pull if the charged webhook also
+ *   went missing. Razorpay moves current_start each time a period is paid. The
  *   prefix can never collide with a Razorpay event id, so the REAL webhook is
  *   still processed — and is harmless after a pull: the cutover only runs while
  *   pendingRazorpaySubId equals the event's id, which the first application clears.
@@ -98,9 +102,12 @@ export interface SyncDeps {
   now?(): Date;
 }
 
-/** Deterministic id for a pulled activation. Never collides with Razorpay's. */
-export function pullEventId(razorpaySubId: string): string {
-  return `pull:${razorpaySubId}:activated`;
+/**
+ * Deterministic id for a pulled activation — one per subscription per paid
+ * billing period (current_start). Never collides with Razorpay's own event ids.
+ */
+export function pullEventId(razorpaySubId: string, currentStart: number | null): string {
+  return `pull:${razorpaySubId}:activated:${currentStart ?? "none"}`;
 }
 
 /**
@@ -150,7 +157,7 @@ export async function syncSubscriptionFromRazorpay(orgId: string, deps: SyncDeps
     return { kind: "not_paid", razorpaySubId: entity.id, razorpayStatus: entity.status };
   }
 
-  const eventId = pullEventId(entity.id);
+  const eventId = pullEventId(entity.id, entity.current_start);
   if (!(await deps.claimEvent(eventId))) return { kind: "already_applied", razorpaySubId: entity.id };
 
   try {
