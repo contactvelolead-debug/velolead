@@ -184,14 +184,13 @@ async function resumeFromOwner(orgId: string, contextMessageId: string | undefin
   await resumeAi({ orgId, leadId: target.id, by: "owner_command" });
   // Loaded here, not at the top: handBack imports the queue, which starts pg-boss
   // on import — and parseCommand in this file is imported by pure unit tests.
-  const { enqueueReplyIfWaiting } = await import("@/core/pipeline/handBack");
-  const answering = await enqueueReplyIfWaiting(orgId, target.id).catch((err) => {
-    logger.error({ leadId: target.id, err: String(err) }, "resumeFromOwner: could not enqueue the AI's reply");
-    return false;
-  });
-  return answering
+  const { afterResume } = await import("@/core/pipeline/handBack");
+  const { answering, nudging } = await afterResume(orgId, target.id);
+  const reply = answering
     ? `🤖 AI is back on ${who} — it's answering their message now.`
     : `🤖 AI is back on ${who} — it will answer their next message.`;
+  // A HOT lead nobody has marked yet: say the reminders are back, so they aren't a surprise.
+  return nudging ? `${reply}\nThey're still a hot lead, so I'll keep reminding you to call them.` : reply;
 }
 
 // ── Cancel a booked appointment ───────────────────────────────────────────────

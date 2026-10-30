@@ -92,7 +92,7 @@ test("[wiring] the safety net: scheduled when a customer writes to a paused lead
   assert.match(h, /if \(waitedMs < handBackMinutes \* 60_000\) return;/, "never early");
   assert.match(h, /resumeAi\(\{ orgId: lead\.orgId, leadId, by: "auto_hand_back", waitedMinutes \}\)/);
   const resume = h.indexOf('by: "auto_hand_back"');
-  assert.ok(h.indexOf("enqueueReplyIfWaiting(lead.orgId, leadId)", resume) > resume, "then the AI answers the waiting customer");
+  assert.ok(h.indexOf("afterResume(lead.orgId, leadId)", resume) > resume, "then the AI answers the waiting customer (and reminders restart)");
   assert.ok(h.indexOf("notifyOwnerOfHandBack(lead, waitedMinutes)", resume) > resume, "and the owner is told");
 });
 
@@ -114,6 +114,31 @@ test("[wiring] the owner side: notice on a phone takeover, 'ai on' before alert 
   // The owner is only ever messaged on their own number, never the business number.
   assert.ok(code("src/core/pipeline/handBack.ts").includes("resolveOwnerAlertPhone("));
   assert.ok(!code("src/core/pipeline/handBack.ts").includes("resolveOwnerWhatsappNumber("));
+});
+
+test("[source] reminders restart on resume only for an unhandled HOT lead, after a WhatsApp alert, never twice", () => {
+  const h = code("src/core/pipeline/handBack.ts");
+  const fn = h.slice(h.indexOf("export async function restartNudgesIfHot"), h.indexOf("export async function afterResume"));
+  assert.match(fn, /lead\.score !== "HOT" \|\| HANDLED_STATUSES\.has\(lead\.status\) \|\| isAiPaused\(lead\)/,
+    "HOT, not called/won/lost, and really resumed");
+  assert.match(fn, /if \(!cfg\.enabled\) return false;/, "the owner's 'reminders off' is respected");
+  assert.match(fn, /type: "ALERTED", meta: \{ path: \["via"\], equals: "whatsapp" \}/, "same rule as the first chain");
+  assert.match(fn, /FROM pgboss\.job[\s\S]{0,200}?data->>'leadId' = \$\{leadId\}/, "looks for a reminder already queued");
+  const check = fn.indexOf("FROM pgboss.job");
+  const send  = fn.indexOf("boss.send(");
+  assert.ok(check > 0 && send > check, "checks the queue BEFORE starting a chain — no double reminders");
+  assert.match(fn, /JOB_NAMES\.NUDGE_OWNER,\s*\{ leadId, attempt: 1 \}/);
+  assert.match(fn, /where:\s+\{ id: leadId, orgId \}/, "org-scoped");
+});
+
+test("[wiring] every resume path runs afterResume — dashboard, 'ai on', and the safety net", () => {
+  assert.ok(code("src/app/(dashboard)/leads/[leadId]/actions.ts").includes("afterResume(orgId, leadId)"));
+  assert.ok(code("src/core/pipeline/processOwnerCommand.ts").includes("afterResume(orgId, target.id)"));
+  assert.ok(code("src/core/pipeline/handBack.ts").includes("await afterResume(lead.orgId, leadId)"));
+  // afterResume never lets a reminder failure undo or fail the resume.
+  const h = code("src/core/pipeline/handBack.ts");
+  const ar = h.slice(h.indexOf("export async function afterResume"), h.indexOf("export async function handBackCheck"));
+  assert.equal((ar.match(/\.catch\(/g) ?? []).length, 2, "both parts are best-effort");
 });
 
 // ── 1A: the lists ────────────────────────────────────────────────────────────

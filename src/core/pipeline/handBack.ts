@@ -105,6 +105,74 @@ export async function enqueueReplyIfWaiting(orgId: string, leadId: string): Prom
   return true;
 }
 
+/** Statuses meaning the owner already dealt with the lead — mirrors nudgeOwner. */
+const HANDLED_STATUSES = new Set(["QUALIFIED", "CONVERTED", "DISQUALIFIED"]);
+
+/**
+ * Restart the "call this lead" reminders for a HOT lead that is still unhandled.
+ *
+ * nudgeOwner ENDS its chain when it finds the lead paused — the owner is talking
+ * to them, so reminding them to call is noise. But if the AI then takes the lead
+ * back (ai on, Let AI continue, or the safety net) and nobody ever marked it
+ * called/won/lost, the reminders were gone for good on the one kind of lead they
+ * exist for. The same rules as the first chain apply (alertSalesperson): only
+ * after a WhatsApp owner alert, only with reminders enabled.
+ *
+ * A reminder queued before the takeover may not have fired yet — it simply
+ * carries on once the lead is unpaused — so we look for one first. Starting a
+ * second chain on top would double every reminder.
+ */
+export async function restartNudgesIfHot(orgId: string, leadId: string): Promise<boolean> {
+  const lead = await db.lead.findFirst({
+    where:  { id: leadId, orgId },
+    select: { score: true, status: true, aiPausedAt: true, org: { select: { config: true } } },
+  });
+  if (!lead || lead.score !== "HOT" || HANDLED_STATUSES.has(lead.status) || isAiPaused(lead)) return false;
+
+  const cfg = resolveNudgeConfig(lead.org.config);
+  if (!cfg.enabled) return false;
+
+  // Reminders only ever follow a WhatsApp alert — an email-alerted owner was never nudged.
+  const alerted = await db.event.findFirst({
+    where:  { orgId, leadId, type: "ALERTED", meta: { path: ["via"], equals: "whatsapp" } },
+    select: { id: true },
+  });
+  if (!alerted) return false;
+
+  // Already a reminder waiting for this lead? Then the chain is alive — leave it.
+  const pending = await db.$queryRaw<{ n: bigint }[]>`
+    SELECT count(*)::bigint AS n FROM pgboss.job
+    WHERE name = ${JOB_NAMES.NUDGE_OWNER} AND state IN ('created', 'retry', 'active')
+      AND data->>'leadId' = ${leadId}`;
+  if (Number(pending[0]?.n ?? 0) > 0) return false;
+
+  await bossReady;
+  await boss.send(
+    JOB_NAMES.NUDGE_OWNER,
+    { leadId, attempt: 1 },
+    { startAfter: new Date(Date.now() + cfg.intervalMinutes * 60_000) },
+  );
+  logger.info({ leadId }, "handBack: AI resumed on an unhandled HOT lead — reminders restarted");
+  return true;
+}
+
+/**
+ * Everything that follows handing a lead back to the AI, from any path: answer a
+ * waiting customer now, and restart reminders for an unhandled HOT lead.
+ * Each part is best-effort — the resume itself has already happened.
+ */
+export async function afterResume(orgId: string, leadId: string): Promise<{ answering: boolean; nudging: boolean }> {
+  const answering = await enqueueReplyIfWaiting(orgId, leadId).catch((err) => {
+    logger.error({ leadId, err: String(err) }, "afterResume: could not enqueue the AI's reply");
+    return false;
+  });
+  const nudging = await restartNudgesIfHot(orgId, leadId).catch((err) => {
+    logger.error({ leadId, err: String(err) }, "afterResume: could not restart reminders");
+    return false;
+  });
+  return { answering, nudging };
+}
+
 /** The safety net. */
 export async function handBackCheck({ leadId }: { leadId: string }): Promise<void> {
   const lead = await db.lead.findUnique({
@@ -132,7 +200,7 @@ export async function handBackCheck({ leadId }: { leadId: string }): Promise<voi
   const resumed = await resumeAi({ orgId: lead.orgId, leadId, by: "auto_hand_back", waitedMinutes });
   if (!resumed) return; // someone resumed it in the meantime
 
-  await enqueueReplyIfWaiting(lead.orgId, leadId);
+  await afterResume(lead.orgId, leadId);
   await notifyOwnerOfHandBack(lead, waitedMinutes).catch((err) =>
     logger.warn({ leadId, err: String(err) }, "handBack: owner notice failed — the AI has still taken over"),
   );
