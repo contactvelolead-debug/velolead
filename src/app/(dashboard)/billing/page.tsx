@@ -8,6 +8,9 @@ import {
 import { CheckoutButton } from "./CheckoutButton";
 import { CancelButton } from "./CancelButton";
 import { getLeadUsage } from "@/core/billing/usage";
+import { syncSubscriptionFromRazorpay, type SyncResult } from "@/core/billing/syncSubscriptionFromRazorpay";
+import { subscribedNotice } from "@/core/billing/subscribedNotice";
+import { reportError } from "@/lib/reportError";
 import { cn } from "@/lib/cn";
 import { PageHeader, Card, Badge, Table } from "@/components/ui";
 import type { BadgeVariant } from "@/components/ui";
@@ -143,13 +146,30 @@ export default async function BillingPage({
     Boolean(billing.trialEndsAt) &&
     billing.trialEndsAt!.getTime() <= Date.now();
 
+  const justSubscribed = searchParams?.subscribed === "1";
+
+  // The customer has just paid and is looking at this page. Don't wait for a
+  // webhook that may never come (or not yet): ask Razorpay, and activate what it
+  // says is paid — BEFORE reading the row below, so this render shows the result.
+  // Only the paying org: a client billed by its agency has nothing to activate.
+  // Never allowed to break the page — on any failure the notice says "activating"
+  // and offers a refresh, which simply runs the pull again.
+  let pull: SyncResult | null = null;
+  if (justSubscribed && !billing.inherited) {
+    try {
+      pull = await syncSubscriptionFromRazorpay(billing.billingOrgId);
+    } catch (err) {
+      reportError(err, { page: "billing", orgId: billing.billingOrgId, alert: "billing-pull-failed" });
+    }
+  }
+
   const subscription = await db.subscription.findUnique({
     where:  { orgId: billing.billingOrgId },
     select: { status: true, planKey: true, currentPeriodEnd: true, razorpaySubId: true },
   });
 
-  const justSubscribed = searchParams?.subscribed === "1";
   const isActive  = subscription?.status === "ACTIVE";
+  const notice    = justSubscribed && !billing.inherited ? subscribedNotice(pull, isActive) : null;
   const invoices  = subscription?.razorpaySubId ? await fetchInvoices(subscription.razorpaySubId) : [];
   const usage     = await getLeadUsage(orgId);
   const usagePct  = usage.cap ? Math.min((usage.used / usage.cap) * 100, 100) : 0;
@@ -182,9 +202,21 @@ export default async function BillingPage({
     <div className="space-y-5">
       <PageHeader title="Billing" subtitle="Manage your plan, payments, and invoices." />
 
-      {justSubscribed && (
-        <div className="flex items-center gap-2 px-4 py-3 bg-green-50 border border-green-200 rounded-xl text-sm font-semibold text-green-700">
-          ✓ Payment received! Your subscription activates within a few seconds.
+      {/* What the pull actually found — not a promise that activation will happen. */}
+      {notice && (
+        <div
+          className={cn(
+            "flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-sm font-semibold border",
+            notice.tone === "success" && "bg-green-50 border-green-200 text-green-700",
+            notice.tone === "pending" && "bg-amber-50 border-amber-200 text-amber-800",
+            notice.tone === "problem" && "bg-red-50 border-red-200 text-red-700",
+          )}
+        >
+          <span>{notice.text}</span>
+          {notice.showRefresh && (
+            // A plain link back to the same URL: the server re-runs the pull.
+            <a href="/billing?subscribed=1" className="shrink-0 underline">Refresh</a>
+          )}
         </div>
       )}
 

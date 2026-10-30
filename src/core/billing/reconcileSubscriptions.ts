@@ -15,15 +15,25 @@
  * of everything Razorpay is charging for right now, is there anything we do not
  * recognise?
  *
- * READ-ONLY BY DESIGN. It cancels nothing and writes nothing. Deciding to stop
- * charging a customer is not a call a nightly sweep should make on its own —
- * every finding is escalated for a human. It runs on the worker's daily cron
- * under an advisory lock, like every other sweep.
+ * READ-ONLY FOR ANYTHING THAT STOPS CHARGING A CUSTOMER. reconcileSubscriptions()
+ * cancels nothing and writes nothing: deciding to stop charging a customer is not
+ * a call a nightly sweep should make on its own, so every such finding is
+ * escalated for a human.
+ *
+ * Activating something the customer has ALREADY PAID FOR is the opposite risk —
+ * the harm is leaving a paying customer locked out — so after the read-only
+ * report, activatePaidButInactive() asks syncSubscriptionFromRazorpay to activate
+ * any subscription Razorpay says is paid but our row still is not. That path
+ * only ever activates; it never cancels, halts or downgrades. The cancel side
+ * stays exactly as it was: report only.
+ *
+ * Runs on the worker's daily cron under an advisory lock, like every other sweep.
  */
 import { db } from "@/db/prisma";
 import { getRazorpay, isRazorpayConfigured } from "@/lib/razorpay";
 import { reportError } from "@/lib/reportError";
 import { logger } from "@/lib/logger";
+import { syncSubscriptionFromRazorpay, type SyncResult } from "@/core/billing/syncSubscriptionFromRazorpay";
 
 /** How long an untouched checkout may sit in `pending` before we flag it. */
 const STALE_PENDING_HOURS = 24;
@@ -172,19 +182,78 @@ export function liveReconcileDeps(): ReconcileDeps {
   };
 }
 
+// ── Activation catch-up (the only part of this sweep that writes) ───────────
+
+export interface ActivateDeps {
+  /** Orgs whose payment is not yet reflected: a CREATED row, or a pending switch. */
+  listCandidateOrgIds(): Promise<string[]>;
+  /** syncSubscriptionFromRazorpay, injected. Activates only what Razorpay says is paid. */
+  sync(orgId: string): Promise<SyncResult>;
+  report(err: Error, context: Record<string, unknown>): void;
+}
+
+/**
+ * For every org whose payment may not have reached us, ask Razorpay and activate
+ * what it says is paid. One org's failure is reported and never stops the sweep.
+ * Returns the org ids it activated.
+ */
+export async function activatePaidButInactive(deps: ActivateDeps): Promise<string[]> {
+  const activated: string[] = [];
+  for (const orgId of await deps.listCandidateOrgIds()) {
+    try {
+      const r = await deps.sync(orgId);
+      if (r.kind === "activated") {
+        activated.push(orgId);
+        // Worth knowing even though it is now fixed: it means the webhook did not
+        // deliver, and the customer was locked out until this sweep.
+        deps.report(new Error("billing: a paid subscription was activated by the nightly pull, not the webhook"), {
+          orgId,
+          razorpaySubId: r.razorpaySubId,
+          alert:  "activated-without-webhook",
+          impact: "The customer paid but the webhook never activated them. Check the Razorpay webhook registration and RAZORPAY_WEBHOOK_SECRET.",
+        });
+      }
+    } catch (err) {
+      deps.report(err instanceof Error ? err : new Error(String(err)), {
+        orgId, alert: "billing-pull-failed", impact: "Could not check this org's payment with Razorpay; tomorrow's sweep retries.",
+      });
+    }
+  }
+  return activated;
+}
+
+/** The real database + pull behind the catch-up. */
+export function liveActivateDeps(): ActivateDeps {
+  return {
+    listCandidateOrgIds: async () => {
+      const rows = await db.subscription.findMany({
+        where:  { OR: [{ status: "CREATED" }, { pendingRazorpaySubId: { not: null } }] },
+        select: { orgId: true },
+      });
+      return rows.map((r) => r.orgId);
+    },
+    sync:   (orgId) => syncSubscriptionFromRazorpay(orgId),
+    report: (err, context) => reportError(err, context),
+  };
+}
+
 /** Worker entry point. No-ops cleanly when billing is not configured. */
 export async function runSubscriptionReconciliation(): Promise<void> {
   if (!isRazorpayConfigured()) {
     logger.info({}, "reconcileSubscriptions: Razorpay not configured — skipping");
     return;
   }
+  // 1. Read-only report first — unchanged.
   const report = await reconcileSubscriptions(liveReconcileDeps());
+  // 2. Then activate anything already paid for. Activate-only; see the header.
+  const activated = await activatePaidButInactive(liveActivateDeps());
   logger.info(
     {
       checked:      report.checked,
       unknown:      report.unknown.length,
       orphaned:     report.orphaned.length,
       stalePending: report.stalePending.length,
+      activated:    activated.length,
     },
     "reconcileSubscriptions: sweep complete",
   );

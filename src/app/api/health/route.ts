@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db/prisma";
 import { readWorkerLiveness } from "@/core/health/workerHeartbeat";
+import { billingHealth } from "@/core/health/billingHealth";
+import { env } from "@/lib/env";
 
 export const dynamic = "force-dynamic"; // never cache health
 
@@ -25,5 +27,9 @@ export async function GET() {
     /* best-effort — never let the worker read break the web health check */
   }
 
-  return NextResponse.json({ status: "ok", db: "ok", worker });
+  // Billing config as booleans only — a missing webhook secret silently stops
+  // every payment from activating, so it must be visible without reading logs.
+  const billing = billingHealth(env.RAZORPAY_WEBHOOK_SECRET);
+
+  return NextResponse.json({ status: "ok", db: "ok", worker, billing });
 }
