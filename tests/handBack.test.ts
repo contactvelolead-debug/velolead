@@ -18,6 +18,7 @@ import { buildTakeoverNotice } from "../src/core/leads/takeoverMessages";
 import { parseCommand } from "../src/core/pipeline/processOwnerCommand";
 import { resolveNudgeConfig, DEFAULT_NUDGE } from "../src/core/org/nudgeConfig";
 import { buildWhatsAppBody, buildEmailBody } from "../src/core/pipeline/sendWarmDigest";
+import { withPausedLeads } from "../src/db/repositories/leadRepo";
 
 const code = (p: string) =>
   readFileSync(p, "utf8").replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:])\/\/[^\n]*/g, "$1 ");
@@ -125,6 +126,28 @@ test("[wiring] both lead lists badge taken-over leads and offer a 'waiting' filt
   const agency = code("src/app/(dashboard)/agency/client/[orgId]/leads/page.tsx");
   assert.ok(agency.includes("getWaitingSince(clientOrgId,"), "agency list uses the VERIFIED client id");
   assert.ok(agency.includes("<TakeoverBadge"));
+});
+
+test("withPausedLeads: a paused lead older than the newest 100 still reaches the list, once", () => {
+  const newest = Array.from({ length: 100 }, (_, i) => ({ id: `new_${i}` }));
+  const paused = [{ id: "new_5" }, { id: "old_paused" }]; // one overlaps, one is older than the page
+  const merged = withPausedLeads(newest, paused);
+  assert.equal(merged.length, 101, "the old paused lead is added, the overlapping one is not duplicated");
+  assert.ok(merged.some((l) => l.id === "old_paused"));
+  assert.deepEqual(merged.slice(0, 100), newest, "the newest page is kept as-is, in order");
+});
+
+test("[wiring] both lists merge in every paused lead, org-scoped, before computing who is waiting", () => {
+  const repo = code("src/db/repositories/leadRepo.ts");
+  assert.match(repo, /findPaused: \(orgId: string\) =>\s*db\.lead\.findMany\(\{\s*where:\s+\{ orgId, aiPausedAt: \{ not: null \} \}/);
+  for (const [file, id] of [
+    ["src/app/(dashboard)/leads/page.tsx", "orgId"],
+    ["src/app/(dashboard)/agency/client/[orgId]/leads/page.tsx", "clientOrgId"],
+  ] as const) {
+    const s = code(file);
+    assert.ok(s.includes(`leadRepo.findPaused(${id})`), `${file} loads paused leads for the verified org`);
+    assert.ok(s.indexOf("withPausedLeads(newest, paused)") < s.indexOf("getWaitingSince("), `${file} merges before badging`);
+  }
 });
 
 // ── 1E: the daily summary ────────────────────────────────────────────────────

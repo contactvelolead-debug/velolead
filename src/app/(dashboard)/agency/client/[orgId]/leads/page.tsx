@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireAgencyAccess } from "@/auth/requireAgencyAccess";
-import { leadRepo } from "@/db/repositories/leadRepo";
+import { leadRepo, withPausedLeads } from "@/db/repositories/leadRepo";
 import { Card, Badge, EmptyState, TakeoverBadge } from "@/components/ui";
 import { getWaitingSince } from "@/core/leads/humanTakeover";
 import type { BadgeVariant } from "@/components/ui";
@@ -25,7 +25,12 @@ export default async function ClientLeadsPage({
   searchParams?: { view?: string };
 }) {
   const { clientOrgId, clientOrg } = await requireAgencyAccess(params.orgId);
-  const allLeads = await leadRepo.findMany(clientOrgId, { take: 100 });
+  // Newest 100, plus paused leads of any age (verified client id for both).
+  const [newest, paused] = await Promise.all([
+    leadRepo.findMany(clientOrgId, { take: 100 }),
+    leadRepo.findPaused(clientOrgId),
+  ]);
+  const allLeads = withPausedLeads(newest, paused);
 
   // Leads someone took over by hand (AI paused) — scoped to the VERIFIED client id.
   const waiting      = await getWaitingSince(clientOrgId, allLeads.filter((l) => l.aiPausedAt).map((l) => l.id));

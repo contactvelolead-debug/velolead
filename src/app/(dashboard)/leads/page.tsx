@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireOrg } from "@/auth/requireOrg";
-import { leadRepo } from "@/db/repositories/leadRepo";
+import { leadRepo, withPausedLeads } from "@/db/repositories/leadRepo";
 import { rankLeads, extractEnquiry } from "@/core/leads/rankLeads";
 import { isFacebookViaEmail, isWhatsAppInbound, whatsAppAdHeadline } from "@/core/leads/leadSource";
 import { db } from "@/db/prisma";
@@ -77,13 +77,17 @@ export default async function LeadsPage({
 }) {
   const { orgId } = await requireOrg();
 
-  const [leads, metaSource] = await Promise.all([
+  const [newest, paused, metaSource] = await Promise.all([
     leadRepo.findMany(orgId),
+    // Paused leads of ANY age — a customer waiting on the owner must never fall
+    // off the end of the newest-100 list.
+    leadRepo.findPaused(orgId),
     db.leadSource.findFirst({
       where:  { orgId, type: "META", isActive: true },
       select: { config: true },
     }),
   ]);
+  const leads = withPausedLeads(newest, paused);
 
   // Why a lead got no auto-response (no phone, templates pending, billing paused…).
   // One batched, org-scoped query — never N+1 across the list.
