@@ -32,10 +32,10 @@ inspect the files first (or ask). What is built and working today:
 CORE SPINE
 - Reliability spine: ingestLead (dedup by UNIQUE org+providerLeadId, P2002 race
   handling, cross-source phone dedup within 24h), atomic insert + Event log,
-  pg-boss enqueue. worker/index.ts runs all 14 jobs (new-lead handling, Meta lead
+  pg-boss enqueue. worker/index.ts runs all 16 jobs (new-lead handling, Meta lead
   fetch, inbound screening, qualification, owner commands/alerts/nudges, follow-ups,
   appointment reminders, daily agenda, warm digest, IndiaMART polling, billing
-  reconciliation, event pruning). Horizontal scaling via FOR UPDATE SKIP LOCKED + advisory cron locks.
+  reconciliation, event pruning, takeover notice, hand-back check). Horizontal scaling via FOR UPDATE SKIP LOCKED + advisory cron locks.
 - WorkerHeartbeat row + /api/health/worker so a dead worker is detectable, not silent.
 
 PIPELINE
@@ -49,8 +49,14 @@ PIPELINE
 
 WHATSAPP TWO-WAY
 - handleInboundMessage: provider-agnostic, tenant resolved by business-number key,
-  FAILS CLOSED across orgs. Owner-command grammar (won/lost/called/snooze/relay)
-  in processOwnerCommand. STOP → per-org OptOut, checked before every send.
+  FAILS CLOSED across orgs. Owner-command grammar (won/lost/called/snooze/relay/
+  "ai on") in processOwnerCommand. STOP → per-org OptOut, checked before every send.
+- HUMAN TAKEOVER (src/core/leads/humanTakeover.ts): when a person replies to a lead
+  (coexistence phone echo via smb_message_echoes, dashboard reply, or relay) the AI
+  pauses on THAT lead (Lead.aiPausedAt). Owner resumes with "Let AI continue" or
+  "ai on"; safety net (handBack.ts) hands back after nudge.handBackMinutes (default
+  30) if the customer waits unanswered. Lists badge paused leads; daily summary
+  lists leads waiting on the owner.
 
 LEAD SOURCES (all funnel into the same ingestLead pipeline)
 - Meta Lead Ads (OAuth + auto webhook subscribe), Website Form (JS snippet),

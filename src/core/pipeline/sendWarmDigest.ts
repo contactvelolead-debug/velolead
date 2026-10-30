@@ -30,6 +30,7 @@ import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
 import { resolveOwnerAlertPhone } from "@/core/org/ownerNotify";
 import { ownerWhatsappEnvDefault } from "@/core/org/ownerEnvFallback";
 import { resolveOwnerEmailRecipient } from "@/core/org/ownerAlertEmail";
+import { getWaitingSince } from "@/core/leads/humanTakeover";
 import { getLeadUsage } from "@/core/billing/usage";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
@@ -64,36 +65,72 @@ interface DigestLead {
   phone: string | null;
 }
 
-function buildWhatsAppBody(leads: DigestLead[], total: number, appUrl: string): string {
-  const lines = [
-    `🌤 *${total} warm lead${total === 1 ? "" : "s"}* aaj — inhone reply kiya hai but abhi tak close nahi hue.`,
-    "",
-  ];
-  for (const l of leads) {
-    lines.push(`• ${l.name ?? "Unknown"}${l.phone ? ` — ${l.phone}` : ""}`);
+/**
+ * `waitingOnYou` = leads the owner took over whose customer is waiting for a reply
+ * (the AI is paused on them, so nobody else will answer). Listed FIRST — it is the
+ * one line in this message that is someone else's unanswered question.
+ * Exported for tests.
+ */
+export function buildWhatsAppBody(leads: DigestLead[], total: number, appUrl: string, waitingOnYou = 0): string {
+  const lines: string[] = [];
+  if (waitingOnYou > 0) {
+    lines.push(
+      `🙋 *${waitingOnYou} lead${waitingOnYou === 1 ? "" : "s"}* aapke reply ka wait kar rahe hain — aap khud handle kar rahe the, isliye AI ne jawab nahi diya.`,
+      `Dekhiye: ${appUrl}/leads?view=yours`,
+      "",
+    );
   }
-  if (total > leads.length) lines.push(`• +${total - leads.length} aur`);
-  lines.push("", `Poori list: ${appUrl}/leads`);
+  if (total > 0) {
+    lines.push(`🌤 *${total} warm lead${total === 1 ? "" : "s"}* aaj — inhone reply kiya hai but abhi tak close nahi hue.`, "");
+    for (const l of leads) {
+      lines.push(`• ${l.name ?? "Unknown"}${l.phone ? ` — ${l.phone}` : ""}`);
+    }
+    if (total > leads.length) lines.push(`• +${total - leads.length} aur`);
+    lines.push("", `Poori list: ${appUrl}/leads`);
+  }
+  return lines.join("\n").trim();
+}
+
+/** `leadsUrl` is the full URL of the leads list the RECIPIENT can open. Exported for tests. */
+export function buildEmailBody(leads: DigestLead[], total: number, leadsUrl: string, waitingOnYou = 0): string {
+  const lines: string[] = [];
+  if (waitingOnYou > 0) {
+    lines.push(
+      `${waitingOnYou} lead${waitingOnYou === 1 ? " is" : "s are"} waiting for your reply.`,
+      "You were handling them yourself, so the AI did not answer.",
+      `See them: ${leadsUrl}?view=yours`,
+      "",
+    );
+  }
+  if (total > 0) {
+    lines.push(
+      `You have ${total} warm lead${total === 1 ? "" : "s"} from the last day.`,
+      "",
+      "These leads replied to your first message but are not hot yet — a quick call",
+      "or a personal message usually moves them.",
+      "",
+      "─────────────────────────────",
+    );
+    for (const l of leads) {
+      lines.push(`${l.name ?? "Unknown"}${l.phone ? `   ${l.phone}` : ""}`);
+      lines.push(`   ${leadsUrl}/${l.id}`);
+    }
+    if (total > leads.length) lines.push(`…and ${total - leads.length} more.`);
+    lines.push("─────────────────────────────");
+  }
+  lines.push("", `All leads: ${leadsUrl}`, "", "— Velolead");
   return lines.join("\n");
 }
 
-/** `leadsUrl` is the full URL of the leads list the RECIPIENT can open. */
-function buildEmailBody(leads: DigestLead[], total: number, leadsUrl: string): string {
-  const lines = [
-    `You have ${total} warm lead${total === 1 ? "" : "s"} from the last day.`,
-    "",
-    "These leads replied to your first message but are not hot yet — a quick call",
-    "or a personal message usually moves them.",
-    "",
-    "─────────────────────────────",
-  ];
-  for (const l of leads) {
-    lines.push(`${l.name ?? "Unknown"}${l.phone ? `   ${l.phone}` : ""}`);
-    lines.push(`   ${leadsUrl}/${l.id}`);
-  }
-  if (total > leads.length) lines.push(`…and ${total - leads.length} more.`);
-  lines.push("─────────────────────────────", "", `All leads: ${leadsUrl}`, "", "— Velolead");
-  return lines.join("\n");
+/** Leads the owner took over whose customer is waiting on them. Org-scoped. */
+async function leadsWaitingOnOwner(orgId: string): Promise<string[]> {
+  const paused = await db.lead.findMany({
+    where:  { orgId, aiPausedAt: { not: null } },
+    select: { id: true },
+    take:   200,
+  });
+  const waiting = await getWaitingSince(orgId, paused.map((p) => p.id));
+  return Array.from(waiting.entries()).filter(([, since]) => since !== null).map(([id]) => id);
 }
 
 /**
@@ -154,13 +191,19 @@ export async function sendWarmDigestForOrg(orgId: string, now = new Date()): Pro
     db.lead.count({ where: warmWhere }),
   ]);
 
-  if (total === 0) {
-    logger.info({ orgId }, "warmDigest: no open warm leads in window — nothing to send");
+  // Leads the owner took over and has left unanswered (the AI is paused on them).
+  const waitingIds   = await leadsWaitingOnOwner(orgId);
+  const waitingOnYou = waitingIds.length;
+
+  if (total === 0 && waitingOnYou === 0) {
+    logger.info({ orgId }, "warmDigest: no open warm leads and nothing waiting on the owner — nothing to send");
     return false;
   }
 
   const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
   const listed = warmLeads;
+  // Channel metadata needs one representative lead; with no warm leads it is a waiting one.
+  const representativeLeadId = listed[0]?.id ?? waitingIds[0];
 
   // ── 1. WhatsApp free-form (works while the owner's 24h window is open) ────
   let sentVia: "whatsapp" | "email" | null = null;
@@ -168,7 +211,7 @@ export async function sendWarmDigestForOrg(orgId: string, now = new Date()): Pro
   // Null when unset OR when it is the business number itself → email below.
   const ownerPhone = resolveOwnerAlertPhone(org.config, ownerWhatsappEnvDefault(), waCreds);
   if (ownerPhone) {
-    const waId = await sendWAText(ownerPhone, buildWhatsAppBody(listed, total, appUrl), waCreds);
+    const waId = await sendWAText(ownerPhone, buildWhatsAppBody(listed, total, appUrl, waitingOnYou), waCreds);
     if (waId) sentVia = "whatsapp";
   }
 
@@ -179,9 +222,13 @@ export async function sendWarmDigestForOrg(orgId: string, now = new Date()): Pro
       try {
         await emailChannel.send({
           to:      { email: recipient.email, name: recipient.name },
-          subject: `${recipient.subjectPrefix}${total} warm lead${total === 1 ? "" : "s"} waiting — Velolead`,
-          body:    buildEmailBody(listed, total, `${appUrl}${recipient.leadsPath}`),
-          leadId:  listed[0].id, // representative lead for channel metadata
+          subject: `${recipient.subjectPrefix}${
+            waitingOnYou > 0
+              ? `${waitingOnYou} lead${waitingOnYou === 1 ? "" : "s"} waiting for your reply`
+              : `${total} warm lead${total === 1 ? "" : "s"} waiting`
+          } — Velolead`,
+          body:    buildEmailBody(listed, total, `${appUrl}${recipient.leadsPath}`, waitingOnYou),
+          leadId:  representativeLeadId, // representative lead for channel metadata
         });
         sentVia = "email";
       } catch (err) {
@@ -226,16 +273,24 @@ export async function sendWarmDigestToAllOrgs(now = new Date()): Promise<void> {
     _count: { _all: true },
   });
 
-  logger.info({ orgCount: groups.length }, "warmDigest: sweep started");
+  // Plus every org with a lead the owner took over — they may have customers
+  // waiting on them even on a day with no warm leads at all.
+  const takenOver = await db.lead.groupBy({
+    by:    ["orgId"],
+    where: { aiPausedAt: { not: null } },
+  });
+  const orgIds = Array.from(new Set([...groups.map((g) => g.orgId), ...takenOver.map((t) => t.orgId)]));
+
+  logger.info({ orgCount: orgIds.length }, "warmDigest: sweep started");
 
   let sent = 0;
-  for (const g of groups) {
+  for (const orgId of orgIds) {
     try {
-      if (await sendWarmDigestForOrg(g.orgId, now)) sent++;
+      if (await sendWarmDigestForOrg(orgId, now)) sent++;
     } catch (err) {
-      logger.error({ orgId: g.orgId, err: String(err) }, "warmDigest: org failed — continuing sweep");
+      logger.error({ orgId, err: String(err) }, "warmDigest: org failed — continuing sweep");
     }
   }
 
-  logger.info({ orgCount: groups.length, sent }, "warmDigest: sweep complete");
+  logger.info({ orgCount: orgIds.length, sent }, "warmDigest: sweep complete");
 }

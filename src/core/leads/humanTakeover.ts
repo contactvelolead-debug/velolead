@@ -80,15 +80,141 @@ export async function markHumanTakeover({
   return true;
 }
 
+/** How the AI was handed back. Recorded on the AI_RESUMED event. */
+export type ResumeSource = "dashboard" | "owner_command" | "auto_hand_back";
+
 /** Hand the conversation back to the AI. Returns true when it was paused. */
-export async function resumeAi({ orgId, leadId }: { orgId: string; leadId: string }): Promise<boolean> {
+export async function resumeAi({
+  orgId,
+  leadId,
+  by = "dashboard",
+  waitedMinutes,
+}: {
+  orgId:          string;
+  leadId:         string;
+  by?:            ResumeSource;
+  /** Set by the safety net: how long the customer waited unanswered. */
+  waitedMinutes?: number;
+}): Promise<boolean> {
   const resumed = await db.lead.updateMany({
     where: { id: leadId, orgId, aiPausedAt: { not: null } },
     data:  { aiPausedAt: null, aiPausedReason: null },
   });
   if (resumed.count === 0) return false;
 
-  await db.event.create({ data: { orgId, leadId, type: "AI_RESUMED" } });
-  logger.info({ orgId, leadId }, "AI resumed on this lead");
+  await db.event.create({
+    data: {
+      orgId, leadId, type: "AI_RESUMED",
+      meta: { by, ...(waitedMinutes !== undefined ? { waitedMinutes } : {}) },
+    },
+  });
+  logger.info({ orgId, leadId, by }, "AI resumed on this lead");
   return true;
+}
+
+// ── Is the customer waiting on a person? ────────────────────────────────────
+
+interface MessageLike {
+  direction: string;
+  sentAt:    Date;
+}
+
+/**
+ * When the customer started waiting: the first message of the trailing run of
+ * INBOUND messages — i.e. everything they sent after the last thing anyone (AI or
+ * person) sent them. null when the last message is ours: nobody is waiting.
+ * Pure; `messages` must be in sending order.
+ */
+export function customerWaitingSince(messages: MessageLike[]): Date | null {
+  let since: Date | null = null;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].direction !== "INBOUND") break;
+    since = messages[i].sentAt;
+  }
+  return since;
+}
+
+/**
+ * For each PAUSED lead in `leadIds`, when its customer started waiting (or null).
+ * One batched, org-scoped query — the lists call this for a whole page of leads.
+ * Leads that are not paused are absent from the map.
+ */
+export async function getWaitingSince(
+  orgId:   string,
+  leadIds: string[],
+): Promise<Map<string, Date | null>> {
+  const out = new Map<string, Date | null>();
+  if (leadIds.length === 0) return out;
+
+  const paused = await db.lead.findMany({
+    where:  { orgId, id: { in: leadIds }, aiPausedAt: { not: null } },
+    select: { id: true },
+  });
+  if (paused.length === 0) return out;
+
+  const messages = await db.message.findMany({
+    where:   { orgId, conversation: { leadId: { in: paused.map((p) => p.id) } } },
+    orderBy: { sentAt: "asc" },
+    select:  { direction: true, sentAt: true, conversation: { select: { leadId: true } } },
+  });
+
+  const byLead = new Map<string, MessageLike[]>();
+  for (const m of messages) {
+    const list = byLead.get(m.conversation.leadId) ?? [];
+    list.push(m);
+    byLead.set(m.conversation.leadId, list);
+  }
+  for (const p of paused) out.set(p.id, customerWaitingSince(byLead.get(p.id) ?? []));
+  return out;
+}
+
+// ── The owner's WhatsApp side of a takeover ─────────────────────────────────
+
+/**
+ * Remember the WhatsApp id of the "AI paused for X" notice we sent the owner, on
+ * the lead's latest HUMAN_TAKEOVER event — so when they QUOTE that notice and
+ * reply "ai on", findPausedLeadForOwner knows exactly which lead they mean.
+ */
+export async function recordTakeoverNotice(orgId: string, leadId: string, ownerWaMessageId: string): Promise<void> {
+  const ev = await db.event.findFirst({
+    where:   { orgId, leadId, type: "HUMAN_TAKEOVER" },
+    orderBy: { createdAt: "desc" },
+    select:  { id: true, meta: true },
+  });
+  if (!ev) return;
+  const meta = ev.meta && typeof ev.meta === "object" && !Array.isArray(ev.meta)
+    ? (ev.meta as Record<string, unknown>)
+    : {};
+  await db.event.update({ where: { id: ev.id }, data: { meta: { ...meta, ownerWaMessageId } } });
+}
+
+/** How far back an unquoted "ai on" may reach for the most recently paused lead. */
+const RESUME_FALLBACK_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Which paused lead an owner's "ai on" means: the one whose pause notice they
+ * quoted, else their most recently paused lead (within a week). Org-scoped.
+ */
+export async function findPausedLeadForOwner(
+  orgId: string,
+  contextWaId: string | undefined,
+): Promise<{ id: string; name: string | null } | null> {
+  if (contextWaId) {
+    const ev = await db.event.findFirst({
+      where:  { orgId, type: "HUMAN_TAKEOVER", meta: { path: ["ownerWaMessageId"], equals: contextWaId } },
+      select: { leadId: true },
+    });
+    if (ev) {
+      const lead = await db.lead.findFirst({
+        where:  { id: ev.leadId, orgId, aiPausedAt: { not: null } },
+        select: { id: true, name: true },
+      });
+      if (lead) return lead;
+    }
+  }
+  return db.lead.findFirst({
+    where:   { orgId, aiPausedAt: { gte: new Date(Date.now() - RESUME_FALLBACK_WINDOW_MS) } },
+    orderBy: { aiPausedAt: "desc" },
+    select:  { id: true, name: true },
+  });
 }

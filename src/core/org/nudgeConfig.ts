@@ -25,6 +25,13 @@ export interface NudgeConfig {
   maxAttempts:     number;
   /** Local-hour window during which reminders are held. start === end ⇒ disabled. */
   quietHours:      { start: number; end: number };
+  /**
+   * Human-takeover safety net (humanTakeover.ts). When the owner has taken over a
+   * lead and the customer then writes and waits this many minutes with no reply
+   * from the owner, the AI takes the conversation back and answers. 0 = never.
+   * Independent of `enabled`: switching reminders off must not strand customers.
+   */
+  handBackMinutes: number;
 }
 
 // India has no DST, so a fixed offset is exact and avoids an Intl/tz dependency.
@@ -35,6 +42,15 @@ export const DEFAULT_NUDGE: NudgeConfig = {
   intervalMinutes: 30,
   maxAttempts:     10,
   quietHours:      { start: 21, end: 9 }, // hold 21:00–08:59 IST
+  handBackMinutes: 30,
+};
+
+/** 0 (off) stays 0; anything else is held to 5 min … 24 h. */
+const clampHandBack = (v: unknown, fallback: number): number => {
+  const n = typeof v === "number" ? v : Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  if (n <= 0) return 0;
+  return Math.min(1440, Math.max(5, Math.round(n)));
 };
 
 const clampInt = (v: unknown, min: number, max: number, fallback: number): number => {
@@ -67,6 +83,9 @@ export function resolveNudgeConfig(orgConfig: unknown): NudgeConfig {
       start: clampHour(q.start, DEFAULT_NUDGE.quietHours.start),
       end:   clampHour(q.end,   DEFAULT_NUDGE.quietHours.end),
     },
+    handBackMinutes: raw.handBackMinutes === undefined
+      ? DEFAULT_NUDGE.handBackMinutes
+      : clampHandBack(raw.handBackMinutes, DEFAULT_NUDGE.handBackMinutes),
   };
 }
 

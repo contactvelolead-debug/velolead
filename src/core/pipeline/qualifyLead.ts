@@ -16,7 +16,9 @@ import { loadBusinessKnowledge } from "@/core/org/loadBusinessKnowledge";
 import type { BusinessKnowledge } from "@/core/org/businessProfile";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
 import { isOptedOut } from "@/core/leads/optOut";
-import { isAiPaused } from "@/core/leads/humanTakeover";
+import { isAiPaused, customerWaitingSince } from "@/core/leads/humanTakeover";
+import { scheduleHandBackCheck } from "@/core/pipeline/handBack";
+import { resolveNudgeConfig } from "@/core/org/nudgeConfig";
 import type { WhatsAppSendCreds } from "@/messaging/whatsapp/waCreds";
 import { alertSalesperson } from "@/core/pipeline/alertSalesperson";
 import { proposeAppointment } from "@/core/pipeline/proposeAppointment";
@@ -73,6 +75,14 @@ export async function qualifyLead({ leadId }: { leadId: string }): Promise<void>
   // Cleared by "Let AI continue" on the lead page. See humanTakeover.ts.
   if (isAiPaused(lead)) {
     logger.info({ leadId, via: lead.aiPausedReason }, "qualifyLead: human has taken over — AI paused, skipping");
+    // The customer just wrote to a lead a person is handling. Start the safety
+    // net: if the owner doesn't answer within handBackMinutes, the AI takes the
+    // conversation back (handBack.ts). Best-effort — never fails this job.
+    const waitingSince = customerWaitingSince(messages);
+    if (waitingSince) {
+      await scheduleHandBackCheck(leadId, waitingSince, resolveNudgeConfig(lead.org.config).handBackMinutes)
+        .catch((err) => logger.error({ leadId, err: String(err) }, "qualifyLead: could not schedule hand-back check"));
+    }
     return;
   }
 

@@ -42,7 +42,8 @@ test("resolveNudgeConfig clamps hostile values into a safe range", () => {
 test("resolveNudgeConfig honours a valid override", () => {
   assert.deepEqual(
     resolveNudgeConfig({ nudge: { enabled: false, intervalMinutes: 60, maxAttempts: 3, quietHours: { start: 22, end: 8 } } }),
-    { enabled: false, intervalMinutes: 60, maxAttempts: 3, quietHours: { start: 22, end: 8 } },
+    // handBackMinutes was not overridden, so it keeps its default.
+    { enabled: false, intervalMinutes: 60, maxAttempts: 3, quietHours: { start: 22, end: 8 }, handBackMinutes: 30 },
   );
 });
 

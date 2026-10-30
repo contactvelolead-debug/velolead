@@ -31,6 +31,7 @@ export default async function NudgeSettingsPage() {
           maxAttempts:     c.maxAttempts,
           quietStart:      c.quietHours.start,
           quietEnd:        c.quietHours.end,
+          handBackMinutes: c.handBackMinutes,
         }}
       />
     </div>

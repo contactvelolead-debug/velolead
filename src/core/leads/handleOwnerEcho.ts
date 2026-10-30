@@ -20,6 +20,9 @@ import { db } from "@/db/prisma";
 import { resolveOrgByBusinessNumberKey } from "@/core/org/resolveOrg";
 import { findLeadByPhone } from "@/core/leads/findLead";
 import { markHumanTakeover } from "@/core/leads/humanTakeover";
+import { echoBody } from "@/core/leads/takeoverMessages";
+import { boss, bossReady } from "@/queue/boss";
+import { JOB_NAMES } from "@/queue/jobs";
 import { logger } from "@/lib/logger";
 
 export interface CanonicalOwnerEcho {
@@ -33,13 +36,6 @@ export interface CanonicalOwnerEcho {
   messageType:       string;
   /** wamid — the dedup key; Meta can deliver the same webhook more than once. */
   providerMessageId: string;
-}
-
-/** What the dashboard shows for an echo with no text body. */
-export function echoBody(text: string | null, messageType: string): string {
-  const t = text?.trim();
-  if (t) return t;
-  return `[${messageType || "message"} sent from your WhatsApp app]`;
 }
 
 export async function handleOwnerEcho(echo: CanonicalOwnerEcho): Promise<void> {
@@ -89,5 +85,19 @@ export async function handleOwnerEcho(echo: CanonicalOwnerEcho): Promise<void> {
     data:  { firstResponseAt: new Date() },
   });
 
-  await markHumanTakeover({ orgId: lead.orgId, leadId: lead.id, via: "whatsapp_app" });
+  const pausedNow = await markHumanTakeover({ orgId: lead.orgId, leadId: lead.id, via: "whatsapp_app" });
+
+  // Tell the owner on WhatsApp — they are on their phone, not the dashboard. A
+  // send is slow work, so it is queued, never done in this webhook path. Only on
+  // the FIRST reply of a takeover: one notice, not one per message.
+  if (pausedNow) {
+    try {
+      await bossReady;
+      await boss.send(JOB_NAMES.TAKEOVER_NOTICE, { leadId: lead.id }, { retryLimit: 2, retryDelay: 30 });
+    } catch (err) {
+      // Best-effort: the echo is recorded and the AI is paused either way, and a
+      // non-2xx here would only make Meta redeliver an echo we have already saved.
+      logger.error({ leadId: lead.id, err: String(err) }, "Owner echo: could not queue the takeover notice");
+    }
+  }
 }

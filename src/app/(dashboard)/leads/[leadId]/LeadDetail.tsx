@@ -9,6 +9,7 @@ import { ChatBubble, Badge, Card, ContactIssueNotice } from "@/components/ui";
 import { isFacebookViaEmail, isWhatsAppInbound, whatsAppAdHeadline } from "@/core/leads/leadSource";
 import { getContactIssue } from "@/core/leads/contactIssue";
 import { formatSlotLabelEn } from "@/core/booking/generateSlots";
+import { resolveNudgeConfig } from "@/core/org/nudgeConfig";
 import { cn } from "@/lib/cn";
 import type { LeadStatus } from "@prisma/client";
 import type { BadgeVariant as UIBadgeVariant } from "@/components/ui";
@@ -180,6 +181,13 @@ export async function LeadDetail({
 
   const classMeta = classEvent?.meta as { reason?: string } | null;
   const aiReason  = classMeta?.reason ?? null;
+
+  // Only needed for the takeover banner; one org-scoped read of its config.
+  const handBackMinutes = lead.aiPausedAt
+    ? resolveNudgeConfig(
+        (await db.organization.findUnique({ where: { id: orgId }, select: { config: true } }))?.config,
+      ).handBackMinutes
+    : 0;
 
   return (
     <div className="space-y-4">
@@ -406,7 +414,12 @@ export async function LeadDetail({
               Paused {fmtDateTime(lead.aiPausedAt)} because{" "}
               {TAKEOVER_VIA[lead.aiPausedReason ?? ""] ?? "you replied to them"}. Their messages
               still appear here, but the AI won&apos;t answer, score them or send reminders until
-              you hand it back.
+              you hand it back — here, or by replying <strong>ai on</strong> on WhatsApp.
+            </p>
+            <p className="text-xs text-blue-800 leading-relaxed">
+              {handBackMinutes > 0
+                ? `If they write and you don't reply within ${handBackMinutes} min, the AI takes over again automatically.`
+                : "Automatic hand-back is off, so the AI stays paused until you hand it back."}
             </p>
             <form
               action={async () => {

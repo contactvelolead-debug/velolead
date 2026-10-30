@@ -81,6 +81,7 @@ export async function handleInboundMessage(msg: CanonicalInboundMessage): Promis
       leadId:     target.kind === "matched" ? target.leadId : null,
       command:    text,
       ownerPhone: fromPhone,
+      ...(msg.contextMessageId ? { contextMessageId: msg.contextMessageId } : {}),
       ...(target.kind === "matched"   ? { matchedBy:  target.matchedBy } : {}),
       ...(target.kind === "ambiguous" ? { candidates: target.candidates } : {}),
     } satisfies ProcessOwnerCmdPayload);

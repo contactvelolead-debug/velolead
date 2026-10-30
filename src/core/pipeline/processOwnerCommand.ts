@@ -36,7 +36,12 @@ import { db } from "@/db/prisma";
 import type { LeadStatus } from "@prisma/client";
 import { sendWAText } from "@/messaging/whatsapp/sendWaText";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
-import { markHumanTakeover } from "@/core/leads/humanTakeover";
+import {
+  markHumanTakeover,
+  resumeAi,
+  findPausedLeadForOwner,
+  recordTakeoverNotice,
+} from "@/core/leads/humanTakeover";
 import type { WhatsAppSendCreds } from "@/messaging/whatsapp/waCreds";
 import { formatSlotLabel, formatSlotLabelEn } from "@/core/booking/generateSlots";
 import { logger } from "@/lib/logger";
@@ -48,7 +53,8 @@ type ParsedCommand =
   | { kind: "STATUS";  status: LeadStatus }
   | { kind: "RELAY";   message: string }
   | { kind: "SNOOZE" }
-  | { kind: "CANCEL" };
+  | { kind: "CANCEL" }
+  | { kind: "RESUME_AI" };
 
 /**
  * A status reply is short: "won", "lost", "called", "not interested",
@@ -89,6 +95,12 @@ export function parseCommand(raw: string): ParsedCommand {
   // CANCEL above is deliberately NOT terse-gated: missing a cancel is worse than
   // a false one — it both leaves a booked appointment standing and forwards the
   // word "cancel" to the customer — and its keywords are not ordinary openers.
+  // ── Hand a paused lead back to the AI (humanTakeover.ts) ───────────────────
+  // Terse-gated like every status word, and anchored to the WHOLE reply: "ai on"
+  // is a command, "ai on site kal milte hain" is a message for the customer.
+  if (isTerse(t) && /^(ai (on|chalu|chalao|continue|start|wapas|back)|resume( ai)?|bot (on|chalu)|let ai continue)[.!]?$/.test(t))
+    return { kind: "RESUME_AI" };
+
   if (isTerse(t) && /^(won|win|converted?|sale|deal|closed|booked)\b/.test(t))
     return { kind: "STATUS", status: "CONVERTED" };
 
@@ -110,8 +122,8 @@ async function relayToLead(
   lead: { id: string; orgId: string; name: string | null; phone: string | null },
   message: string,
   waCreds: WhatsAppSendCreds | null,
-): Promise<string> {
-  if (!lead.phone) return "Lead has no phone number — relay skipped.";
+): Promise<{ ack: string; pausedNow: boolean }> {
+  if (!lead.phone) return { ack: "Lead has no phone number — relay skipped.", pausedNow: false };
 
   // Normalise for WA (digits only, with country code)
   const waPhone = lead.phone.replace(/^\+/, "").replace(/[\s\-]/g, "");
@@ -140,15 +152,46 @@ async function relayToLead(
     // The owner is now talking to this lead in their own words — pause the AI
     // there (humanTakeover.ts). Delivered already, so a failure here must not
     // turn the owner's ack into an error; it is logged and the ack still goes.
+    let pausedNow = false;
     try {
-      await markHumanTakeover({ orgId: lead.orgId, leadId: lead.id, via: "owner_relay" });
+      pausedNow = await markHumanTakeover({ orgId: lead.orgId, leadId: lead.id, via: "owner_relay" });
     } catch (err) {
       logger.error({ leadId: lead.id, err: String(err) }, "relayToLead: could not record human takeover — AI not paused");
     }
-    return `✓ Sent to ${lead.name ?? "lead"} via WhatsApp. AI paused on this lead — resume it from the dashboard.`;
+    return {
+      ack: `✓ Sent to ${lead.name ?? "lead"} via WhatsApp.\n✋ The AI is paused for them while you handle it — reply *ai on* to this message to hand them back.`,
+      pausedNow,
+    };
   }
 
-  return `Could not deliver — lead's WhatsApp session may have expired (> 24 h since last reply). Open the lead in the dashboard to send a new message.`;
+  return {
+    ack: `Could not deliver — lead's WhatsApp session may have expired (> 24 h since last reply). Open the lead in the dashboard to send a new message.`,
+    pausedNow: false,
+  };
+}
+
+/**
+ * "ai on" — hand a paused lead back to the AI from WhatsApp, so the owner never
+ * has to open the dashboard for it. Targets the lead whose pause notice they
+ * quoted, else their most recently paused lead (findPausedLeadForOwner). If the
+ * customer is already waiting, the AI answers straight away.
+ */
+async function resumeFromOwner(orgId: string, contextMessageId: string | undefined): Promise<string> {
+  const target = await findPausedLeadForOwner(orgId, contextMessageId);
+  if (!target) return "No lead is paused right now — the AI is already handling all of them.";
+
+  const who = target.name ?? "this lead";
+  await resumeAi({ orgId, leadId: target.id, by: "owner_command" });
+  // Loaded here, not at the top: handBack imports the queue, which starts pg-boss
+  // on import — and parseCommand in this file is imported by pure unit tests.
+  const { enqueueReplyIfWaiting } = await import("@/core/pipeline/handBack");
+  const answering = await enqueueReplyIfWaiting(orgId, target.id).catch((err) => {
+    logger.error({ leadId: target.id, err: String(err) }, "resumeFromOwner: could not enqueue the AI's reply");
+    return false;
+  });
+  return answering
+    ? `🤖 AI is back on ${who} — it's answering their message now.`
+    : `🤖 AI is back on ${who} — it will answer their next message.`;
 }
 
 // ── Cancel a booked appointment ───────────────────────────────────────────────
@@ -210,10 +253,21 @@ export async function processOwnerCommand({
   ownerPhone,
   matchedBy,
   candidates,
+  contextMessageId,
 }: ProcessOwnerCmdPayload): Promise<void> {
   // Ack-to-owner always goes from THIS org's own WhatsApp number (env fallback in
   // dev only). Resolved from orgId so we can reply even with no lead in hand.
   const waCreds = await getOrgWhatsAppCreds(orgId);
+
+  // ── "ai on" — handled before the alert-based lead matching ────────────────
+  // It targets PAUSED leads (the quoted pause notice, else the most recently
+  // paused one), which the hot-alert matching above us knows nothing about.
+  if (parseCommand(command).kind === "RESUME_AI") {
+    const reply = await resumeFromOwner(orgId, contextMessageId);
+    await sendWAText(ownerPhone, reply, waCreds);
+    logger.info({ orgId, command }, "processOwnerCommand: resume-AI handled");
+    return;
+  }
 
   // ── No confident target ───────────────────────────────────────────────────
   // Previously an unresolvable command was dropped in silence and the owner had no
@@ -250,6 +304,9 @@ export async function processOwnerCommand({
 
   const leadLabel = lead.name ?? "Lead";
   let ack: string;
+  // Set when this command (a relay) is what paused the AI — the ack then carries
+  // the "reply ai on" instruction, so its id is recorded for quote-matching.
+  let pausedByThis = false;
 
   switch (parsed.kind) {
     case "STATUS": {
@@ -275,7 +332,16 @@ export async function processOwnerCommand({
     }
 
     case "RELAY": {
-      ack = await relayToLead(lead, parsed.message, waCreds);
+      const relayed = await relayToLead(lead, parsed.message, waCreds);
+      ack          = relayed.ack;
+      pausedByThis = relayed.pausedNow;
+      break;
+    }
+
+    case "RESUME_AI": {
+      // Unreachable — handled before lead matching above. Kept so the switch
+      // stays exhaustive over ParsedCommand.
+      ack = await resumeFromOwner(orgId, contextMessageId);
       break;
     }
 
@@ -297,6 +363,13 @@ export async function processOwnerCommand({
   }
 
   // Send ack to owner (free-form — owner just messaged us, 24 h window is open)
-  await sendWAText(ownerPhone, ack, waCreds);
+  const ackId = await sendWAText(ownerPhone, ack, waCreds);
+  if (pausedByThis && ackId) {
+    // The ack says "reply ai on to this message" — make a quoted reply land on
+    // exactly this lead. Best-effort: the unquoted fallback still works.
+    await recordTakeoverNotice(lead.orgId, lead.id, ackId).catch((err) =>
+      logger.warn({ leadId, err: String(err) }, "could not record the relay ack for quote-matching"),
+    );
+  }
   logger.info({ leadId, ownerPhone, ack }, "Owner command executed + ack sent");
 }

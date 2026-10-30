@@ -43,6 +43,7 @@ export const leadRepo = {
         id: true, name: true, email: true, phone: true,
         status: true, firstResponseAt: true, createdAt: true,
         reachabilityStatus: true, score: true, rawPayload: true,
+        aiPausedAt: true, // human takeover — the lists badge these (TakeoverBadge)
         source: { select: { type: true } }, // for the "where did this lead come from" badge
       },
     }),

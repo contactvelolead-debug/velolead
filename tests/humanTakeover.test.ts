@@ -14,7 +14,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { isAiPaused } from "../src/core/leads/humanTakeover";
-import { echoBody } from "../src/core/leads/handleOwnerEcho";
+import { echoBody } from "../src/core/leads/takeoverMessages";
 
 const src = (p: string) => readFileSync(p, "utf8");
 const code = (p: string) =>
@@ -90,7 +90,7 @@ test("[wiring] the pause is enforced before any AI work or reminder", () => {
 test("[wiring] every human reply path pauses the AI, and resume uses the same org check", () => {
   const actions = code("src/app/(dashboard)/leads/[leadId]/actions.ts");
   assert.ok(actions.includes('markHumanTakeover({ orgId, leadId, via: "dashboard" })'), "dashboard reply pauses");
-  assert.match(actions, /export async function resumeAiOnLead[\s\S]{0,300}?resolveLeadOrg\(targetOrgId\)[\s\S]{0,100}?resumeAi\(\{ orgId, leadId \}\)/,
+  assert.match(actions, /export async function resumeAiOnLead[\s\S]{0,300}?resolveLeadOrg\(targetOrgId\)[\s\S]{0,100}?resumeAi\(\{ orgId, leadId, by: "dashboard" \}\)/,
     "resume goes through resolveLeadOrg — the returned orgId, never the input");
   assert.ok(code("src/core/pipeline/processOwnerCommand.ts").includes('via: "owner_relay"'), "WhatsApp relay pauses");
   assert.ok(code("src/app/(dashboard)/leads/[leadId]/LeadDetail.tsx").includes("resumeAiOnLead(leadId, targetOrgId)"),

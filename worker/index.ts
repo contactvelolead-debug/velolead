@@ -19,6 +19,8 @@ import type {
   SendFollowUpPayload,
   ScreenInboundPayload,
   SendAppointmentReminderPayload,
+  TakeoverNoticePayload,
+  HandBackCheckPayload,
 } from "@/queue/jobs";
 import { screenInbound }          from "@/core/pipeline/screenInbound";
 import { handleNewLead }        from "@/core/pipeline/handleNewLead";
@@ -30,6 +32,7 @@ import { fetchLeadFromGraph, GraphTokenError } from "@/sources/meta/fetchLeadFro
 import { ingestLead }           from "@/core/leads/ingestLead";
 import { pollAllIndiaMart }     from "@/sources/indiamart/pollIndiaMart";
 import { sendFollowUp }         from "@/core/pipeline/sendFollowUp";
+import { sendTakeoverNotice, handBackCheck } from "@/core/pipeline/handBack";
 import { sendWarmDigestToAllOrgs } from "@/core/pipeline/sendWarmDigest";
 import { sendAppointmentReminder } from "@/core/pipeline/sendAppointmentReminder";
 import { sendDailyAgendaToAllOrgs } from "@/core/pipeline/sendDailyAgenda";
@@ -230,6 +233,35 @@ async function main() {
       logger.info({ jobId: job.id, followUpStepId }, "✓ send-follow-up complete");
     } catch (err) {
       reportError(err, { job: "send-follow-up", jobId: job.id, followUpStepId });
+      throw err;
+    }
+  });
+
+  // ── takeover-notice ───────────────────────────────────────────────────────
+  // The owner replied to a lead from their phone: tell them on WhatsApp the AI
+  // paused for that lead and that "ai on" hands it back. Best-effort inside.
+  await boss.work<TakeoverNoticePayload>(JOB_NAMES.TAKEOVER_NOTICE, LEAD_JOB_OPTS, async (job) => {
+    const { leadId } = job.data;
+    logger.info({ jobId: job.id, leadId }, "→ takeover-notice");
+    try {
+      await sendTakeoverNotice({ leadId });
+    } catch (err) {
+      reportError(err, { job: "takeover-notice", jobId: job.id, leadId });
+      throw err;
+    }
+  });
+
+  // ── hand-back-check ───────────────────────────────────────────────────────
+  // Safety net for a human takeover: the customer has waited the org's
+  // handBackMinutes with no reply from the owner → the AI takes it back.
+  // Idempotent: re-reads the lead and does nothing once it is resumed.
+  await boss.work<HandBackCheckPayload>(JOB_NAMES.HAND_BACK_CHECK, LEAD_JOB_OPTS, async (job) => {
+    const { leadId } = job.data;
+    logger.info({ jobId: job.id, leadId }, "→ hand-back-check");
+    try {
+      await handBackCheck({ leadId });
+    } catch (err) {
+      reportError(err, { job: "hand-back-check", jobId: job.id, leadId });
       throw err;
     }
   });

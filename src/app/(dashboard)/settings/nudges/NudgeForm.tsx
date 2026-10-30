@@ -10,6 +10,8 @@ export interface NudgeFormValues {
   maxAttempts:     number;
   quietStart:      number;
   quietEnd:        number;
+  /** Human-takeover safety net, minutes. 0 = never hand back. */
+  handBackMinutes: number;
 }
 
 /** 0–23 hour picker, labelled in the 12-hour form Indian owners actually read. */
@@ -150,6 +152,34 @@ export function NudgeForm({
             lead turns hot — we just won&apos;t follow up if you don&apos;t act on it.
           </p>
         )}
+
+        {/* Human-takeover safety net — deliberately outside the reminders toggle:
+            turning reminders off must never leave a customer waiting forever. */}
+        <div className="space-y-3 border border-border rounded-lg p-3.5">
+          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">
+            When you reply to a lead yourself
+          </p>
+          <p className="text-xs text-gray-500 leading-relaxed">
+            The AI stops answering that lead so you don&apos;t both reply. If the customer then
+            writes and you don&apos;t answer within this time, the AI takes the conversation back
+            and replies — and tells you. You can also hand it back any time by replying{" "}
+            <strong>ai on</strong> on WhatsApp, or with <strong>Let AI continue</strong> on the lead.
+          </p>
+          <FormField
+            label="Hand back to the AI after"
+            htmlFor="handBackMinutes"
+            hint="Minutes the customer waits with no reply from you. 0 = never (you must hand it back yourself). Otherwise at least 5."
+          >
+            <Input
+              id="handBackMinutes"
+              type="number"
+              min={0}
+              max={1440}
+              value={v.handBackMinutes}
+              onChange={(e) => set("handBackMinutes", Number(e.target.value))}
+            />
+          </FormField>
+        </div>
 
         <div className="flex items-center gap-3 flex-wrap">
           <Button variant="primary" onClick={handleSave} loading={isPending}>

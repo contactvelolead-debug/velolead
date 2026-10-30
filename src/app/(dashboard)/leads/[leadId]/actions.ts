@@ -10,6 +10,7 @@ import { hasWhatsApp } from "@/messaging/whatsapp/waCreds";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
 import { isOptedOut } from "@/core/leads/optOut";
 import { markHumanTakeover, resumeAi } from "@/core/leads/humanTakeover";
+import { enqueueReplyIfWaiting } from "@/core/pipeline/handBack";
 import { db } from "@/db/prisma";
 import { reportError } from "@/lib/reportError";
 
@@ -213,7 +214,14 @@ export async function resumeAiOnLead(leadId: string, targetOrgId?: string): Prom
   // Same org resolution as every other lead action: own org, or a client the
   // caller's agency manages (the returned orgId, never the input).
   const { orgId, managed } = await resolveLeadOrg(targetOrgId);
-  await resumeAi({ orgId, leadId });
+  if (await resumeAi({ orgId, leadId, by: "dashboard" })) {
+    // The customer may have written while the AI was paused — let it answer now
+    // instead of waiting for their next message.
+    await enqueueReplyIfWaiting(orgId, leadId).catch((err) =>
+      reportError(err, { action: "resumeAiOnLead", leadId, alert: "resume-reply-not-enqueued" }),
+    );
+  }
   const paths = leadPaths(orgId, leadId, managed);
   revalidatePath(paths.detail);
+  revalidatePath(paths.list);
 }

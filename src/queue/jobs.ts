@@ -20,6 +20,9 @@ export const JOB_NAMES = {
   SEND_APPOINTMENT_REMINDER: "send-appointment-reminder", // -24h / -2h before a booked slot
   SEND_DAILY_AGENDA:  "send-daily-agenda",   // daily cron — the owner's booked day
   RECONCILE_BILLING:  "reconcile-billing",   // daily cron — Razorpay subs with no local row
+  // Human takeover (src/core/leads/humanTakeover.ts):
+  TAKEOVER_NOTICE:    "takeover-notice",     // tell the owner on WhatsApp the AI paused, and how to resume
+  HAND_BACK_CHECK:    "hand-back-check",     // safety net: customer waited N min unanswered → AI resumes
 } as const;
 
 export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES];
@@ -39,6 +42,8 @@ export interface QualifyLeadPayload      { leadId:    string }
 export interface AlertOwnerPayload       { leadId:    string }
 export interface NudgeOwnerPayload       { leadId:    string; attempt: number }
 export interface SendFollowUpPayload     { followUpStepId: string }
+export interface TakeoverNoticePayload   { leadId:    string }
+export interface HandBackCheckPayload    { leadId:    string }
 
 /** One appointment reminder. `kind` also picks which at-most-once column guards it. */
 export interface SendAppointmentReminderPayload {
@@ -69,6 +74,9 @@ export interface ProcessOwnerCmdPayload  {
   matchedBy?:   "quote" | "recent";
   /** Present when leadId is null because several leads were in play. */
   candidates?:  { id: string; name: string | null }[];
+  /** WhatsApp id of the message the owner QUOTED, if any — lets "ai on" find the
+   *  lead whose pause notice they replied to (findPausedLeadForOwner). */
+  contextMessageId?: string;
 }
 
 // ── Owner-nudge cadence ───────────────────────────────────────────────────────

@@ -4,7 +4,8 @@ import { leadRepo } from "@/db/repositories/leadRepo";
 import { rankLeads, extractEnquiry } from "@/core/leads/rankLeads";
 import { isFacebookViaEmail, isWhatsAppInbound, whatsAppAdHeadline } from "@/core/leads/leadSource";
 import { db } from "@/db/prisma";
-import { Badge, EmptyState, ContactIssueNotice } from "@/components/ui";
+import { Badge, EmptyState, ContactIssueNotice, TakeoverBadge } from "@/components/ui";
+import { getWaitingSince } from "@/core/leads/humanTakeover";
 import type { BadgeVariant } from "@/components/ui";
 import { getContactIssues } from "@/core/leads/contactIssue";
 import { formatSlotLabelEn } from "@/core/booking/generateSlots";
@@ -72,7 +73,7 @@ const SOURCE_LABEL: Record<string, string> = {
 export default async function LeadsPage({
   searchParams,
 }: {
-  searchParams?: { connected?: string };
+  searchParams?: { connected?: string; view?: string };
 }) {
   const { orgId } = await requireOrg();
 
@@ -86,7 +87,12 @@ export default async function LeadsPage({
 
   // Why a lead got no auto-response (no phone, templates pending, billing paused…).
   // One batched, org-scoped query — never N+1 across the list.
-  const issues = await getContactIssues(orgId, leads.map((l) => l.id));
+  // Leads a person has taken over (AI paused), and whether each customer is
+  // waiting on a reply. Batched and org-scoped, like the contact issues.
+  const [issues, waiting] = await Promise.all([
+    getContactIssues(orgId, leads.map((l) => l.id)),
+    getWaitingSince(orgId, leads.filter((l) => l.aiPausedAt).map((l) => l.id)),
+  ]);
 
   // Booked times, so a lead the owner is about to cold-call visibly already has
   // an appointment. One batched query, same reason.
@@ -106,7 +112,12 @@ export default async function LeadsPage({
   const metaConfig    = metaSource?.config as { needsReconnect?: boolean } | null;
   const hasLiveSource = metaSource && !metaConfig?.needsReconnect;
   const justConnected = searchParams?.connected === "1";
-  const { top, rest } = rankLeads(leads);
+  // "Waiting for you" — only the leads the owner has taken over.
+  const viewYours     = searchParams?.view === "yours";
+  const yoursCount    = waiting.size;
+  const waitingCount  = Array.from(waiting.values()).filter(Boolean).length;
+  const shown         = viewYours ? leads.filter((l) => waiting.has(l.id)) : leads;
+  const { top, rest } = rankLeads(shown);
 
   return (
     <div className="space-y-4">
@@ -162,6 +173,33 @@ export default async function LeadsPage({
         </div>
       </div>
 
+      {/* ── Waiting for you — leads the owner took over (AI paused) ─────── */}
+      {(yoursCount > 0 || viewYours) && (
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-blue-50 border border-blue-200 rounded-xl text-sm">
+          <span className="text-blue-900">
+            {viewYours
+              ? "Showing only leads you're handling yourself."
+              : waitingCount > 0
+              ? <>🙋 You&apos;re handling <strong>{yoursCount}</strong> lead{yoursCount === 1 ? "" : "s"} — <strong>{waitingCount}</strong> waiting for your reply.</>
+              : <>🙋 You&apos;re handling <strong>{yoursCount}</strong> lead{yoursCount === 1 ? "" : "s"} yourself.</>}
+          </span>
+          <Link
+            href={viewYours ? "/leads" : "/leads?view=yours"}
+            className="shrink-0 font-semibold text-blue-800 hover:underline"
+          >
+            {viewYours ? "Show all" : "Waiting for you →"}
+          </Link>
+        </div>
+      )}
+
+      {viewYours && shown.length === 0 && (
+        <EmptyState
+          icon="🤖"
+          title="Nothing waiting on you"
+          description="The AI is handling every lead right now."
+        />
+      )}
+
       {/* ── Empty state ──────────────────────────────────────────────────── */}
       {leads.length === 0 && (
         <EmptyState
@@ -202,6 +240,7 @@ export default async function LeadsPage({
                 <Badge variant={reachVar}>
                   {REACH_LABEL[lead.reachabilityStatus] ?? "? Unknown"}
                 </Badge>
+                {waiting.has(lead.id) && <TakeoverBadge waitingSince={waiting.get(lead.id) ?? null} />}
                 {bookedAt && (
                   <Badge variant="valid" icon="📅">{formatSlotLabelEn(bookedAt, new Date())}</Badge>
                 )}
@@ -325,7 +364,11 @@ export default async function LeadsPage({
                         the owner not to just cold-call this lead. Then a contact
                         issue, which is more urgent than the plain status pill.
                         Only one pill so the row stays readable on a phone. */}
-                    {bookedAt
+                    {/* A lead the owner took over outranks everything: the AI
+                        will not answer it, so the owner must know it is theirs. */}
+                    {waiting.has(lead.id)
+                      ? <TakeoverBadge waitingSince={waiting.get(lead.id) ?? null} />
+                      : bookedAt
                       ? <Badge variant="valid" icon="📅">{formatSlotLabelEn(bookedAt, new Date())}</Badge>
                       : issue
                       ? <Badge variant={issue.variant}>{issue.label}</Badge>

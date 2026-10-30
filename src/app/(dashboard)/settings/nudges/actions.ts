@@ -27,6 +27,9 @@ const schema = z.object({
   maxAttempts:     z.number().int().min(1).max(50),
   quietStart:      z.number().int().min(0).max(23),
   quietEnd:        z.number().int().min(0).max(23),
+  // 0 = never hand back; otherwise 5 min … 24 h (mirrors clampHandBack).
+  handBackMinutes: z.number().int().min(0).max(1440)
+    .refine((n) => n === 0 || n >= 5, "0 or at least 5 minutes"),
 });
 
 export async function saveNudgeConfig(
@@ -46,7 +49,7 @@ export async function saveNudgeConfig(
   const parsed = schema.safeParse(input);
   if (!parsed.success) return { error: "Those reminder settings don't look right. Check the timings, then save again." };
 
-  const { enabled, intervalMinutes, maxAttempts, quietStart, quietEnd } = parsed.data;
+  const { enabled, intervalMinutes, maxAttempts, quietStart, quietEnd, handBackMinutes } = parsed.data;
 
   const org = await db.organization.findUnique({
     where:  { id: orgId },
@@ -65,6 +68,7 @@ export async function saveNudgeConfig(
           maxAttempts,
           // start === end disables quiet hours entirely (see isQuietHour).
           quietHours: { start: quietStart, end: quietEnd },
+          handBackMinutes,
         },
       },
     },

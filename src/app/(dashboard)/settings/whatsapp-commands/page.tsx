@@ -45,6 +45,12 @@ const COMMANDS: {
     keywords: ["cancel", "reschedule", "postpone", "can't make", "nahi ho payega"],
     description: "Calls off a booked appointment — and tells the lead, so no promise is silently broken.",
   },
+  {
+    result:  "AI back on 🤖",
+    variant: "new",
+    keywords: ["ai on", "ai chalu", "resume", "ai continue", "let ai continue"],
+    description: "Hands a lead you were handling yourself back to the AI. Reply to the \"AI paused\" message to pick that lead; otherwise it's your most recently paused one. If the customer is waiting, the AI answers them straight away.",
+  },
 ];
 
 export default async function WhatsAppCommandsPage() {

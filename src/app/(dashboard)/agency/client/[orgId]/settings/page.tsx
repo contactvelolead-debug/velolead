@@ -144,6 +144,7 @@ export default async function ClientSettingsPage({
     maxAttempts:     nudge.maxAttempts,
     quietStart:      nudge.quietHours.start,
     quietEnd:        nudge.quietHours.end,
+    handBackMinutes: nudge.handBackMinutes,
   };
 
   const booking = resolveBookingConfig(org.config);

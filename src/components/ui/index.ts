@@ -16,5 +16,6 @@ export { Skeleton, SkeletonCard, SkeletonStatStrip } from "./Skeleton";
 export { ErrorState }     from "./ErrorState";
 export { CopyField }      from "./CopyField";
 export { ContactIssueNotice } from "./ContactIssueNotice";
+export { TakeoverBadge }  from "./TakeoverBadge";
 export type { ContactIssueNoticeProps }        from "./ContactIssueNotice";
 export { LogoMark } from "./LogoMark";
