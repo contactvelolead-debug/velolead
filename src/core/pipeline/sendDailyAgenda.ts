@@ -26,7 +26,8 @@ import { emailChannel } from "@/messaging/email/resendChannel";
 import { sendWAText } from "@/messaging/whatsapp/sendWaText";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
 import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
-import { ownerWhatsappEnvDefault, ownerAlertEmailEnvDefault } from "@/core/org/ownerEnvFallback";
+import { ownerWhatsappEnvDefault } from "@/core/org/ownerEnvFallback";
+import { resolveOwnerEmailRecipient } from "@/core/org/ownerAlertEmail";
 import { resolveBookingConfig } from "@/core/org/bookingConfig";
 import { getLeadUsage } from "@/core/billing/usage";
 import { istDayIndex, formatIstTime } from "@/core/booking/generateSlots";
@@ -73,7 +74,8 @@ export function buildAgendaWhatsApp(rows: AgendaRow[], tomorrowFull: boolean, ap
   return lines.join("\n");
 }
 
-export function buildAgendaEmail(rows: AgendaRow[], tomorrowFull: boolean, appUrl: string): string {
+/** `leadsUrl` is the full URL of the leads list the RECIPIENT can open. */
+export function buildAgendaEmail(rows: AgendaRow[], tomorrowFull: boolean, leadsUrl: string): string {
   const lines = [
     `You have ${rows.length} appointment${rows.length === 1 ? "" : "s"} booked today.`,
     "", "─────────────────────────────",
@@ -87,7 +89,7 @@ export function buildAgendaEmail(rows: AgendaRow[], tomorrowFull: boolean, appUr
     lines.push("", "Tomorrow is at your daily limit. Leads asking for a time after that",
       "are being pushed further out — add another window in Settings → Booking.");
   }
-  lines.push("", `All leads: ${appUrl}/leads`, "", "— Velolead");
+  lines.push("", `All leads: ${leadsUrl}`, "", "— Velolead");
   return lines.join("\n");
 }
 
@@ -158,15 +160,15 @@ export async function sendDailyAgendaForOrg(orgId: string, now = new Date()): Pr
   }
 
   // ── 2. Email fallback ─────────────────────────────────────────────────────
+  // Admin, or — for a client business with no users — its agency's admin.
   if (!sentVia) {
-    const admin = await db.user.findFirst({ where: { orgId, role: "ADMIN" }, select: { email: true, name: true } });
-    const toEmail = admin?.email || ownerAlertEmailEnvDefault();
-    if (toEmail) {
+    const recipient = await resolveOwnerEmailRecipient(orgId);
+    if (recipient) {
       try {
         await emailChannel.send({
-          to:      { email: toEmail, name: admin?.name ?? null },
-          subject: `${rows.length} appointment${rows.length === 1 ? "" : "s"} today — Velolead`,
-          body:    buildAgendaEmail(rows, tomorrowFull, appUrl),
+          to:      { email: recipient.email, name: recipient.name },
+          subject: `${recipient.subjectPrefix}${rows.length} appointment${rows.length === 1 ? "" : "s"} today — Velolead`,
+          body:    buildAgendaEmail(rows, tomorrowFull, `${appUrl}${recipient.leadsPath}`),
           leadId:  rows[0].leadId, // representative lead, for channel metadata
         });
         sentVia = "email";

@@ -28,7 +28,8 @@ import { emailChannel } from "@/messaging/email/resendChannel";
 import { sendWAText } from "@/messaging/whatsapp/sendWaText";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
 import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
-import { ownerWhatsappEnvDefault, ownerAlertEmailEnvDefault } from "@/core/org/ownerEnvFallback";
+import { ownerWhatsappEnvDefault } from "@/core/org/ownerEnvFallback";
+import { resolveOwnerEmailRecipient } from "@/core/org/ownerAlertEmail";
 import { getLeadUsage } from "@/core/billing/usage";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
@@ -76,7 +77,8 @@ function buildWhatsAppBody(leads: DigestLead[], total: number, appUrl: string): 
   return lines.join("\n");
 }
 
-function buildEmailBody(leads: DigestLead[], total: number, appUrl: string): string {
+/** `leadsUrl` is the full URL of the leads list the RECIPIENT can open. */
+function buildEmailBody(leads: DigestLead[], total: number, leadsUrl: string): string {
   const lines = [
     `You have ${total} warm lead${total === 1 ? "" : "s"} from the last day.`,
     "",
@@ -87,10 +89,10 @@ function buildEmailBody(leads: DigestLead[], total: number, appUrl: string): str
   ];
   for (const l of leads) {
     lines.push(`${l.name ?? "Unknown"}${l.phone ? `   ${l.phone}` : ""}`);
-    lines.push(`   ${appUrl}/leads/${l.id}`);
+    lines.push(`   ${leadsUrl}/${l.id}`);
   }
   if (total > leads.length) lines.push(`…and ${total - leads.length} more.`);
-  lines.push("─────────────────────────────", "", `All leads: ${appUrl}/leads`, "", "— Velolead");
+  lines.push("─────────────────────────────", "", `All leads: ${leadsUrl}`, "", "— Velolead");
   return lines.join("\n");
 }
 
@@ -169,19 +171,15 @@ export async function sendWarmDigestForOrg(orgId: string, now = new Date()): Pro
     if (waId) sentVia = "whatsapp";
   }
 
-  // ── 2. Email fallback (admin address, then the global default) ────────────
+  // ── 2. Email fallback (admin → a client's agency admin → global default) ──
   if (!sentVia) {
-    const admin = await db.user.findFirst({
-      where:  { orgId, role: "ADMIN" },
-      select: { email: true, name: true },
-    });
-    const toEmail = admin?.email || ownerAlertEmailEnvDefault();
-    if (toEmail) {
+    const recipient = await resolveOwnerEmailRecipient(orgId);
+    if (recipient) {
       try {
         await emailChannel.send({
-          to:      { email: toEmail, name: admin?.name ?? null },
-          subject: `${total} warm lead${total === 1 ? "" : "s"} waiting — Velolead`,
-          body:    buildEmailBody(listed, total, appUrl),
+          to:      { email: recipient.email, name: recipient.name },
+          subject: `${recipient.subjectPrefix}${total} warm lead${total === 1 ? "" : "s"} waiting — Velolead`,
+          body:    buildEmailBody(listed, total, `${appUrl}${recipient.leadsPath}`),
           leadId:  listed[0].id, // representative lead for channel metadata
         });
         sentVia = "email";

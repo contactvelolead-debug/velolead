@@ -11,7 +11,8 @@
 import { db } from "@/db/prisma";
 import { emailChannel } from "@/messaging/email/resendChannel";
 import { resolveOwnerWhatsappNumber } from "@/core/org/ownerNotify";
-import { ownerWhatsappEnvDefault, ownerAlertEmailEnvDefault } from "@/core/org/ownerEnvFallback";
+import { ownerWhatsappEnvDefault } from "@/core/org/ownerEnvFallback";
+import { resolveOwnerEmailRecipient } from "@/core/org/ownerAlertEmail";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
 import {
   resolveWaTransport,
@@ -83,13 +84,12 @@ export async function alertSalesperson({ leadId }: AlertPayload): Promise<void> 
   }
 
   // ── 5. Email fallback ─────────────────────────────────────────────────────
-  // Priority: assigned rep → org admin → env fallback
+  // Priority: assigned rep → org admin → (client business) its agency's admin →
+  // env fallback. See ownerAlertEmail.ts — a client org has no users of its own.
+  let escalatedToAgency = false;
   if (!alertedVia) {
-    const rep     = lead.assignedTo;
-    const admin   = rep ? null : await db.user.findFirst({ where: { orgId: lead.orgId, role: "ADMIN" }, select: { email: true, name: true } });
-    const toEmail = rep?.email || admin?.email || ownerAlertEmailEnvDefault();
-    const toName  = rep?.name  || admin?.name  || null;
-    if (!toEmail) {
+    const recipient = await resolveOwnerEmailRecipient(lead.orgId, lead.assignedTo);
+    if (!recipient) {
       // A HOT lead the owner will never hear about. Returning with only a log line
       // left no trace on the lead itself, so the dashboard showed a hot lead that
       // looked handled. Record it: every step in this pipeline is supposed to be
@@ -106,11 +106,13 @@ export async function alertSalesperson({ leadId }: AlertPayload): Promise<void> 
       });
       return;
     }
-    const subject = `Call now: ${lead.name ?? "New lead"}${lead.score === "HOT" ? " 🔥" : ""}`;
-    const body    = buildEmailBody({ lead, enquiry, reachMeta, classMeta, responseMs });
-    await emailChannel.send({ to: { email: toEmail, name: toName }, subject, body, leadId });
-    logger.info({ leadId, to: toEmail }, "Rep/owner alerted via email");
-    alertedVia = "email";
+    const subject = `${recipient.subjectPrefix}Call now: ${lead.name ?? "New lead"}${lead.score === "HOT" ? " 🔥" : ""}`;
+    const leadUrl = `${env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "")}${recipient.leadsPath}/${lead.id}`;
+    const body    = buildEmailBody({ lead, enquiry, reachMeta, classMeta, responseMs, leadUrl });
+    await emailChannel.send({ to: { email: recipient.email, name: recipient.name }, subject, body, leadId });
+    logger.info({ leadId, to: recipient.email, viaAgency: recipient.viaAgency }, "Rep/owner alerted via email");
+    alertedVia        = "email";
+    escalatedToAgency = recipient.viaAgency;
   }
 
   // ── 6. Record the alert (ownerWaMessageId enables reply→lead matching) ────
@@ -121,6 +123,8 @@ export async function alertSalesperson({ leadId }: AlertPayload): Promise<void> 
       type:   "ALERTED",
       meta: {
         via:              alertedVia,
+        // Visible on the lead: this client's alert went to its agency, not the client.
+        ...(escalatedToAgency ? { escalatedToAgency: true } : {}),
         ownerPhone:       ownerPhone || null,
         ownerWaMessageId: ownerWaMessageId ?? null, // matched when owner replies
       },
@@ -200,15 +204,16 @@ export function extractEnquiry(raw: unknown): string | null {
 }
 
 function buildEmailBody({
-  lead, enquiry, reachMeta, classMeta, responseMs,
+  lead, enquiry, reachMeta, classMeta, responseMs, leadUrl,
 }: {
   lead:       { name?: string | null; phone?: string | null; email?: string | null; id: string; createdAt: Date };
   enquiry:    string | null;
   reachMeta:  { status?: string; reason?: string } | null;
   classMeta:  { class?: string; reason?: string }  | null;
   responseMs: number | undefined;
+  /** A page the RECIPIENT can open — an agency sees a client's lead under /agency. */
+  leadUrl:    string;
 }): string {
-  const appUrl = env.NEXT_PUBLIC_APP_URL;
   const lines: string[] = ["A new lead needs your attention.", "", "─────────────────────────────"];
   lines.push(`Name:  ${lead.name ?? "Unknown"}`);
   if (lead.phone) lines.push(`Phone: ${lead.phone}   ← call now`);
@@ -220,7 +225,7 @@ function buildEmailBody({
   const reach = reachMeta?.status;
   lines.push(`Reachability:   ${reach === "VALID" ? "✓ Valid" : reach === "SUSPECT" ? `⚠ Suspect — ${reachMeta?.reason}` : "? Unknown"}`);
   if (responseMs !== undefined) lines.push(`Response time:  ${(responseMs / 1000).toFixed(1)} s`);
-  lines.push("─────────────────────────────", "", `View: ${appUrl}/leads/${lead.id}`, "", "— Velolead");
+  lines.push("─────────────────────────────", "", `View: ${leadUrl}`, "", "— Velolead");
   if (reach === "SUSPECT") lines.push("", "⚠ Verify contact details before calling.");
   return lines.join("\n");
 }
