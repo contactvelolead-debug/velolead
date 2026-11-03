@@ -223,6 +223,32 @@ function GuidedConnect({
         </p>
       </div>
 
+      {/* Said BEFORE the Gupshup button, for the same reason as the box above. The
+          steps below used to say only "choose your business WhatsApp number", so an
+          owner could delete a working number's account on Gupshup's say-so without
+          ever being told what that costs them. */}
+      <div className="border border-amber-200 bg-amber-50 rounded-xl p-4 space-y-2">
+        <p className="text-sm font-bold text-amber-900">Before you start — pick the right number</p>
+        <p className="text-xs text-amber-800 leading-relaxed">
+          Gupshup cannot use a number that is active on the WhatsApp or WhatsApp Business app.
+        </p>
+        <ul className="text-xs text-amber-800 space-y-1.5 pt-0.5">
+          <li>
+            <b>Recommended: a separate number just for leads,</b> such as a new SIM or a landline.
+            Your current number and chats stay exactly as they are.
+          </li>
+          <li>
+            <b>Using your current number</b> means deleting its WhatsApp account from the app first.
+            That erases its chat history and removes it from its WhatsApp groups, and the number
+            cannot go back to the WhatsApp Business app. Back up your chats first.
+          </li>
+          <li>
+            <b>Already on another WhatsApp API provider?</b> Nothing to delete. Choose &ldquo;Migrate
+            existing phone number&rdquo; in Gupshup.
+          </li>
+        </ul>
+      </div>
+
       <div>
         <p className="text-sm font-bold text-ink">Three steps, in this order</p>
         <p className="text-xs text-gray-500 mt-0.5 mb-3 leading-relaxed">
@@ -234,7 +260,7 @@ function GuidedConnect({
           title="Create your WhatsApp app"
           where="On Gupshup's website"
           done={visited}
-          body="Sign up (free), choose your business WhatsApp number, and complete the short verification. Gupshup will ask for a payment method for the message charges above. Most numbers go live the same day."
+          body="Sign up (free), add the number you picked above, and complete the short verification. Gupshup will ask for a payment method for the message charges above. Most numbers go live the same day."
         >
           <a
             href={GUPSHUP_DASHBOARD_URL}

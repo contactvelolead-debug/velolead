@@ -51,6 +51,19 @@ test("step 2's button is an action, not a claim about the reader", () => {
   assert.match(src, /Paste them here/);
 });
 
+test("the cost of using a live number is stated before the Gupshup button", () => {
+  // Gupshup's own guide requires deleting the app account first. An owner who finds
+  // that out on Gupshup's site can lose a working number's chats with no warning from us.
+  const warning = src.indexOf("Before you start — pick the right number");
+  const button  = src.indexOf("Open Gupshup ↗");
+  assert.ok(warning !== -1, "missing number warning");
+  assert.ok(warning < button, "the warning must come before the Gupshup button");
+  assert.match(src, /separate number just for leads/);
+  assert.match(src, /erases its chat history/);
+  assert.match(src, /cannot go back to the WhatsApp Business app/);
+  assert.match(src, /Migrate\s+existing phone number/);
+});
+
 test("each step says which site it happens on", () => {
   // Three steps that all look alike read as three choices. The founder read his
   // own screen that way, so the labels are load-bearing, not decoration.
