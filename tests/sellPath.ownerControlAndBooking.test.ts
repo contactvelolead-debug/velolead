@@ -7,6 +7,8 @@
  * connection pool on import, so the fixed-copy claim is asserted against that
  * module's source instead — marked ORDERING/SOURCE where that applies.
  */
+import { normalizePhone } from "../src/core/leads/normalizePhone";
+import { phoneVariants } from "../src/core/leads/findLead";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -124,6 +126,8 @@ test("B4 [source]: the opt-out is per-org and checked before every lead-facing s
     ["../src/core/pipeline/proposeAppointment.ts",      "slot offer"],
     ["../src/core/pipeline/sendAppointmentReminder.ts", "appointment reminder"],
     ["../src/app/(dashboard)/leads/[leadId]/actions.ts", "owner's manual message"],
+    ["../src/core/pipeline/processOwnerCommand.ts",     "owner relay and appointment cancel"],
+    ["../src/core/pipeline/confirmAppointment.ts",      "booking confirmation and re-offer"],
   ];
   for (const [file, what] of sendPaths) {
     assert.match(src(file), /isOptedOut\(/, `${what} must check the opt-out list`);
@@ -284,4 +288,50 @@ test("B5: reminders go quiet when their template is unapproved — booking still
   const s = src("../src/core/pipeline/sendAppointmentReminder.ts");
   assert.match(s, /template not approved yet — skipping \(booking itself is unaffected\)/,
     "the skip is logged and returns cleanly, never throws");
+});
+
+// ── STOP holds whatever format the number was saved in ─────────────────────
+
+const rootSrc = (p: string) => readFileSync(p, "utf8").replace(/\r\n/g, "\n");
+
+test("a lead's stored phone matches an opt-out saved in the old digits-only form", () => {
+  assert.ok(phoneVariants("+919813251337").includes("919813251337"));
+});
+
+test("an opt-out from the digits a provider sends is saved in the lead's own format", () => {
+  assert.equal(normalizePhone("919813251337"), "+919813251337");
+});
+
+test("every format of one number checks the same stored opt-out", () => {
+  for (const form of ["+919813251337", "919813251337", "9813251337"]) {
+    assert.ok(phoneVariants(form).includes("+919813251337"), form);
+  }
+});
+
+test("[source] isOptedOut looks up every form, still inside one org", () => {
+  const s = rootSrc("src/core/leads/optOut.ts");
+  assert.match(s, /where:\s+\{ orgId, phone: \{ in: variants \} \}/);
+  assert.match(s, /const phone = normalizePhone\(rawPhone\) \?\? rawPhone;/);
+});
+
+test("[source] the relay checks the opt-out list before it sends", () => {
+  const s = rootSrc("src/core/pipeline/processOwnerCommand.ts");
+  const start = s.indexOf("async function relayToLead");
+  const guard = s.indexOf("isOptedOut(lead.orgId, lead.phone)", start);
+  const send  = s.indexOf("sendWAText(waPhone, message", start);
+  assert.ok(start !== -1 && guard !== -1 && send !== -1);
+  assert.ok(guard < send, "the opt-out check must come before the send");
+});
+
+test("[source] a cancelled appointment does not message an opted-out lead", () => {
+  const s = rootSrc("src/core/pipeline/processOwnerCommand.ts");
+  assert.match(s, /appt\.scheduledFor && !\(await isOptedOut\(lead\.orgId, lead\.phone\)\)/);
+});
+
+test("[source] booking confirmation and re-offer both check the opt-out list first", () => {
+  const s = rootSrc("src/core/pipeline/confirmAppointment.ts");
+  assert.match(s, /if \(lead\.phone && !\(await isOptedOut\(lead\.orgId, lead\.phone\)\)\) \{\n\s+const waPhone[^\n]+\n\s+const waId = await sendWAText\(waPhone, body/);
+  const reoffer = s.indexOf("sendWAText(waPhone, buildSlotGoneMessage(labels");
+  const guard   = s.lastIndexOf("isOptedOut(lead.orgId, lead.phone)", reoffer);
+  assert.ok(guard !== -1 && reoffer - guard < 300, "the re-offer must be guarded");
 });

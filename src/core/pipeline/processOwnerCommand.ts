@@ -35,6 +35,7 @@
 import { db } from "@/db/prisma";
 import type { LeadStatus } from "@prisma/client";
 import { sendWAText } from "@/messaging/whatsapp/sendWaText";
+import { isOptedOut } from "@/core/leads/optOut";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
 import {
   markHumanTakeover,
@@ -124,6 +125,15 @@ async function relayToLead(
   waCreds: WhatsAppSendCreds | null,
 ): Promise<{ ack: string; pausedNow: boolean }> {
   if (!lead.phone) return { ack: "Lead has no phone number — relay skipped.", pausedNow: false };
+
+  // The owner typed this, but it still reaches someone who asked us to stop, and
+  // their Report button costs the owner's number exactly the same.
+  if (await isOptedOut(lead.orgId, lead.phone)) {
+    return {
+      ack: `🚫 Not sent. ${lead.name ?? "This lead"} replied STOP, so we can't message them on WhatsApp. Please call: ${lead.phone}`,
+      pausedNow: false,
+    };
+  }
 
   // Normalise for WA (digits only, with country code)
   const waPhone = lead.phone.replace(/^\+/, "").replace(/[\s\-]/g, "");
@@ -227,7 +237,7 @@ async function cancelAppointmentForLead(
   // Tell the lead. Best-effort: the cancellation itself already stands, and the
   // scheduled reminder jobs re-read status and will skip on their own.
   let leadTold = false;
-  if (lead.phone && appt.status === "CONFIRMED" && appt.scheduledFor) {
+  if (lead.phone && appt.status === "CONFIRMED" && appt.scheduledFor && !(await isOptedOut(lead.orgId, lead.phone))) {
     const label = formatSlotLabel(appt.scheduledFor, now);
     const waPhone = lead.phone.replace(/^\+/, "").replace(/[\s-]/g, "");
     leadTold = !!(await sendWAText(

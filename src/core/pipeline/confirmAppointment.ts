@@ -24,6 +24,7 @@ import { parseSlotChoice } from "@/ai/slotChoiceParser";
 import { cleanLeadName, templateGreetingName } from "@/core/leads/leadName";
 import { BOOKING_LOCK_NAMESPACE, bookingSlotLockKey } from "@/queue/withCronLock";
 import { sendWAText } from "@/messaging/whatsapp/sendWaText";
+import { isOptedOut } from "@/core/leads/optOut";
 import { getProvider } from "@/messaging/whatsapp/providers";
 import {
   resolveWaTransport,
@@ -248,7 +249,7 @@ export async function confirmAppointment({
   const leadLabel = formatSlotLabel(slot, now);
   const body      = buildConfirmationMessage(lead.name, leadLabel, lead.org.language);
 
-  if (lead.phone) {
+  if (lead.phone && !(await isOptedOut(lead.orgId, lead.phone))) {
     const waPhone = lead.phone.replace(/^\+/, "").replace(/[\s-]/g, "");
     const waId = await sendWAText(waPhone, body, waCreds);
     if (waId) {
@@ -344,6 +345,8 @@ async function handleSlotGone({
     });
     return false; // owner alert carries it from here
   }
+
+  if (await isOptedOut(lead.orgId, lead.phone)) return false; // owner alert carries it from here
 
   const labels = slots.map((s) => formatSlotLabel(s, now));
   const waPhone = lead.phone.replace(/^\+/, "").replace(/[\s-]/g, "");

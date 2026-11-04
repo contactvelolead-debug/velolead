@@ -11,6 +11,8 @@
  */
 import { db } from "@/db/prisma";
 import { logger } from "@/lib/logger";
+import { normalizePhone } from "@/core/leads/normalizePhone";
+import { phoneVariants } from "@/core/leads/findLead";
 
 // ── What counts as "stop" ──────────────────────────────────────────────────
 // Two lists, because two different mistakes are possible and they are not
@@ -48,15 +50,22 @@ export function isStopMessage(text: string): boolean {
 /** True when this org has suppressed this phone (the lead asked to stop). */
 export async function isOptedOut(orgId: string, phone: string | null | undefined): Promise<boolean> {
   if (!phone) return false;
-  const row = await db.optOut.findUnique({
-    where:  { orgId_phone: { orgId, phone } },
+  // Every stored form, not one exact string. A STOP from an unknown number used to
+  // be saved as 9198… while its later lead was +9198…, so the lookup missed and the
+  // person who said STOP got a template. Rows saved that way still exist, so
+  // normalising new writes alone would not protect them.
+  const variants = phoneVariants(phone);
+  if (variants.length === 0) return false;
+  const row = await db.optOut.findFirst({
+    where:  { orgId, phone: { in: variants } },
     select: { id: true },
   });
   return row !== null;
 }
 
 /** Add a phone to the org's suppression list (idempotent — safe to call repeatedly). */
-export async function addOptOut(orgId: string, phone: string, reason = "stop_keyword"): Promise<void> {
+export async function addOptOut(orgId: string, rawPhone: string, reason = "stop_keyword"): Promise<void> {
+  const phone = normalizePhone(rawPhone) ?? rawPhone;
   try {
     await db.optOut.upsert({
       where:  { orgId_phone: { orgId, phone } },
