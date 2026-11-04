@@ -326,8 +326,8 @@ function SourceStep({
               stops an owner without Meta Lead Ads from stalling here. */}
           <div className="pt-3 border-t border-border space-y-2">
             <p className="text-xs text-gray-500">
-              No Facebook Lead Ads? You can also capture leads from your website form,
-              IndiaMART, or by forwarding portal emails.
+              No Facebook Lead Ads? You can also capture leads from your website form, or by
+              forwarding portal emails.
             </p>
             <Link
               href="/sources"
@@ -379,7 +379,7 @@ function SourceStep({
             </div>
 
             <p className="text-xs text-gray-500">
-              Prefer a different route? Website form, Google Ads and IndiaMART all work today.
+              Prefer a different route? See every lead source you can connect.
             </p>
             <Link
               href="/sources"

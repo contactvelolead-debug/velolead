@@ -31,7 +31,7 @@ const SECONDARY_CTA =
 const STEPS = [
   {
     title: "A lead comes in",
-    body:  "From your website form, IndiaMART, Google Ads, or a WhatsApp message to your number.",
+    body:  "From your website form, Google Ads, or a WhatsApp message to your number.",
   },
   {
     title: "Answered in under a minute",

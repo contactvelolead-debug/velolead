@@ -26,8 +26,8 @@ export default function AboutPage() {
           <li>Flags phone numbers that look invalid before anyone spends time calling them.</li>
         </ul>
         <p>
-          It works with the places leads already come from: website forms, IndiaMART,
-          Google Ads, and people who message the business on WhatsApp directly.
+          It works with the places leads already come from: website forms, Google Ads, and
+          people who message the business on WhatsApp directly.
         </p>
       </Section>
 

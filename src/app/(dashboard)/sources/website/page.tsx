@@ -40,7 +40,7 @@ export default async function WebsiteSourcePage() {
           Velolead and gets a reply within 60 seconds — just like a Facebook lead.
         </p>
         <p className="text-sm text-blue-800">
-          No website yet? You can skip this and use Facebook, IndiaMART, or add leads by hand instead.
+          No website yet? You can skip this and connect another source, or add leads by hand instead.
         </p>
       </Card>
 

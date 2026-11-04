@@ -8,13 +8,15 @@
  */
 import { db } from "@/db/prisma";
 import { ingestLead } from "@/core/leads/ingestLead";
-import { fetchIndiaMartLeads, normalizeImLead } from "./indiaMartSource";
+import { fetchIndiaMartLeads, imPollWindow, ImKeyRejectedError, normalizeImLead } from "./indiaMartSource";
 import { logger } from "@/lib/logger";
+import { reportError } from "@/lib/reportError";
 
 interface ImConfig {
   apiKey?:       string;
   lastPolledAt?: string; // ISO string; first run defaults to 24 h ago
   lookbackHours?: number; // default 1 — overlap window to catch delayed deliveries
+  needsReconnect?: boolean; // the key was rejected; /sources shows "Reconnect needed"
 }
 
 async function pollOne(sourceId: string): Promise<void> {
@@ -45,17 +47,31 @@ async function pollOne(sourceId: string): Promise<void> {
     logger.warn({ sourceId, lastPolledAt: config.lastPolledAt }, "pollIndiaMart: unparseable lastPolledAt — using 24h window");
   }
 
-  const from = lastPolledValid
-    ? new Date(lastPolledValid.getTime() - overlap)
-    : new Date(now.getTime() - 24 * 60 * 60 * 1000); // first run: last 24 h
+  const { from, to } = imPollWindow(
+    lastPolledValid
+      ? new Date(lastPolledValid.getTime() - overlap)
+      : new Date(now.getTime() - 24 * 60 * 60 * 1000), // first run: last 24 h
+    now,
+  );
 
-  logger.info({ sourceId, from, to: now }, "IndiaMART poll starting");
+  logger.info({ sourceId, from, to }, "IndiaMART poll starting");
 
   let leads;
   try {
-    leads = await fetchIndiaMartLeads(config.apiKey, from, now);
+    leads = await fetchIndiaMartLeads(config.apiKey, from, to);
   } catch (err) {
     logger.error({ sourceId, err: String(err) }, "IndiaMART API fetch failed");
+    // An expired key looks exactly like a quiet week unless the owner is told.
+    if (err instanceof ImKeyRejectedError && !config.needsReconnect) {
+      await db.leadSource.update({
+        where: { id: sourceId },
+        data:  { config: { ...config, needsReconnect: true } },
+      });
+      reportError(err, {
+        job: "poll-indiamart", sourceId, orgId: source.orgId,
+        impact: "IndiaMART leads for this org stop arriving until the owner pastes a new Pull API key.",
+      });
+    }
     throw err; // pg-boss will retry the job
   }
 
@@ -67,9 +83,10 @@ async function pollOne(sourceId: string): Promise<void> {
   }
 
   // Persist the poll timestamp so the next run picks up from here
+  const { needsReconnect: _resolved, ...rest } = config;
   await db.leadSource.update({
     where: { id: sourceId },
-    data:  { config: { ...config, lastPolledAt: now.toISOString() } },
+    data:  { config: { ...rest, lastPolledAt: to.toISOString() } },
   });
 
   logger.info({ sourceId, total: leads.length, ingested }, "IndiaMART poll complete");

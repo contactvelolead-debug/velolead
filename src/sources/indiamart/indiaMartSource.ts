@@ -19,30 +19,55 @@ import { fetchWithTimeout } from "@/lib/fetchWithTimeout";
 
 // ── API response schema ───────────────────────────────────────────────────────
 
+// IndiaMART's docs name SENDER_NAME, SENDER_MOBILE, SENDER_EMAIL and QUERY_MESSAGE,
+// but their full field table and success sample are images. The older names this
+// file first expected stay accepted until a real response settles it.
+const imField = z.union([z.string(), z.number()]).nullish()
+  .transform((v) => (v === null || v === undefined ? undefined : String(v)));
+
 const imLeadSchema = z.object({
-  UNIQUE_QUERY_ID:   z.string(),
-  QUERY_FROM_DATE:   z.string().optional(),
-  FULLNAME:          z.string().optional(),
-  MOBILE:            z.string().optional(),
-  PHONE:             z.string().optional(),
-  EMAIL:             z.string().optional(),
-  SUBJECT:           z.string().optional(),
-  MESSAGE_ORIGINAL:  z.string().optional(),
-  COMPANY_NAME:      z.string().optional(),
-  CITY:              z.string().optional(),
-  STATE:             z.string().optional(),
-  COUNTRY_ISO:       z.string().optional(),
+  UNIQUE_QUERY_ID:    z.union([z.string(), z.number()]).transform(String),
+  SENDER_NAME:        imField,
+  SENDER_MOBILE:      imField,
+  SENDER_PHONE:       imField,
+  SENDER_EMAIL:       imField,
+  SENDER_COMPANY:     imField,
+  SENDER_CITY:        imField,
+  QUERY_MESSAGE:      imField,
+  QUERY_PRODUCT_NAME: imField,
+  FULLNAME:           imField,
+  MOBILE:             imField,
+  PHONE:              imField,
+  EMAIL:              imField,
+  SUBJECT:            imField,
+  MESSAGE_ORIGINAL:   imField,
+  COMPANY_NAME:       imField,
+  CITY:               imField,
 }).passthrough(); // keep all extra fields in rawPayload
 
 const imResponseSchema = z.object({
-  CODE:    z.union([z.string(), z.number()]),
-  MESSAGE: z.string(),
-  RESPONSE: z.object({
-    STATUS:       z.union([z.string(), z.number()]),
-    TOTALRECORDS: z.union([z.string(), z.number()]),
-    DATA:         z.array(imLeadSchema).optional().default([]),
-  }),
+  CODE:     z.union([z.string(), z.number()]),
+  MESSAGE:  z.string().nullish(),
+  RESPONSE: z.unknown(),
 });
+
+// IndiaMART sends this name when the buyer gave none. It is not a person's name.
+const IM_DEFAULT_NAME = "indiamart buyer";
+
+/** The Pull API key is wrong or expired. Retrying cannot help; the owner must act. */
+export class ImKeyRejectedError extends Error {}
+
+const IM_MAX_WINDOW_MS = 7 * 24 * 60 * 60 * 1000; // IndiaMART rejects anything longer
+
+/**
+ * The window to ask for. After a long outage the gap can pass IndiaMART's 7-day
+ * limit, and a request for all of it would be refused on every poll for ever. Ask
+ * for the oldest 7 days; the cursor stops at `to`, so the next poll continues.
+ */
+export function imPollWindow(from: Date, now: Date): { from: Date; to: Date } {
+  const to = new Date(Math.min(now.getTime(), from.getTime() + IM_MAX_WINDOW_MS));
+  return { from, to };
+}
 
 export type ImRawLead = z.infer<typeof imLeadSchema>;
 
@@ -91,21 +116,34 @@ export async function fetchIndiaMartLeads(
   url.searchParams.set("end_time",     toImDate(to));
 
   const res = await fetchWithTimeout(url.toString());
-  if (!res.ok) throw new Error(`IndiaMART API HTTP ${res.status}`);
+  if (res.status === 204) return [];
 
-  const raw = await res.json() as unknown;
+  const raw = await res.json().catch(() => null) as unknown;
   const parsed = imResponseSchema.safeParse(raw);
+
+  // Every path below that cannot prove "no leads" must THROW. Returning [] here
+  // moved the poll cursor forward, so leads in that window were never asked for again.
   if (!parsed.success) {
-    logger.warn({ errors: parsed.error.flatten() }, "IndiaMART: unexpected response shape");
-    return [];
+    throw new Error(`IndiaMART API: unexpected response shape (HTTP ${res.status})`);
   }
 
   const code = String(parsed.data.CODE);
+  if (code === "204") return []; // documented as "no leads in the given time duration"
+  if (code === "401") {
+    throw new ImKeyRejectedError(`IndiaMART API key rejected: ${parsed.data.MESSAGE}`);
+  }
   if (code !== "200") {
     throw new Error(`IndiaMART API error code ${code}: ${parsed.data.MESSAGE}`);
   }
 
-  return parsed.data.RESPONSE.DATA;
+  const body = parsed.data.RESPONSE;
+  const rows = Array.isArray(body) ? body : (body as { DATA?: unknown } | null)?.DATA ?? null;
+  const leads = z.array(imLeadSchema).safeParse(rows);
+  if (!leads.success) {
+    logger.warn({ errors: leads.error.flatten() }, "IndiaMART: unexpected lead shape");
+    throw new Error("IndiaMART API: unexpected lead shape");
+  }
+  return leads.data;
 }
 
 // ── Normalizer ────────────────────────────────────────────────────────────────
@@ -116,17 +154,24 @@ export function normalizeImLead(
   sourceId: string
 ): NormalizedLead {
   // Compose a human-readable enquiry message
-  const parts = [raw.SUBJECT, raw.MESSAGE_ORIGINAL, raw.COMPANY_NAME, raw.CITY]
-    .filter(Boolean);
+  const parts = [
+    raw.SUBJECT,
+    raw.QUERY_PRODUCT_NAME,
+    raw.QUERY_MESSAGE || raw.MESSAGE_ORIGINAL,
+    raw.SENDER_COMPANY || raw.COMPANY_NAME,
+    raw.SENDER_CITY || raw.CITY,
+  ].filter(Boolean);
   const message = parts.join(" — ") || null;
+
+  const name = (raw.SENDER_NAME || raw.FULLNAME)?.trim() || null;
 
   return {
     orgId,
     sourceId,
     providerLeadId: raw.UNIQUE_QUERY_ID, // stable ID — prevents re-ingesting same lead
-    name:           raw.FULLNAME?.trim() || null,
-    email:          raw.EMAIL?.trim()    || null,
-    phone:          normalizePhone(raw.MOBILE || raw.PHONE),
+    name:           name?.toLowerCase() === IM_DEFAULT_NAME ? null : name,
+    email:          (raw.SENDER_EMAIL || raw.EMAIL)?.trim() || null,
+    phone:          normalizePhone(raw.SENDER_MOBILE || raw.MOBILE || raw.SENDER_PHONE || raw.PHONE),
     rawPayload:     { ...raw, message }, // include composed message for alert email
   };
 }
