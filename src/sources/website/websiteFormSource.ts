@@ -14,11 +14,24 @@ import { z } from "zod";
 import type { LeadSource, NormalizedLead } from "../LeadSource";
 import { normalizePhone } from "@/core/leads/normalizePhone";
 
+const emailFormat = z.string().email();
+
+/**
+ * The widget sends "" for its optional Email box, and strict validation refused
+ * the whole submission: a visitor who gave a good phone number got an error and
+ * no lead was saved. A blank or mistyped email is now just a missing email. The
+ * original text stays in rawPayload.
+ */
+function cleanEmail(raw: string | undefined): string | null {
+  const email = raw?.trim();
+  return email && emailFormat.safeParse(email).success ? email : null;
+}
+
 const schema = z
   .object({
-    name:           z.string().min(1).optional(),
+    name:           z.string().optional(),
     phone:          z.string().optional(),
-    email:          z.string().email().optional(),
+    email:          z.string().optional(),
     message:        z.string().optional(),  // enquiry text — stored in rawPayload
     providerLeadId: z.string().optional(),  // allow callers to supply a stable ID for dedup
   })
@@ -32,7 +45,7 @@ const schema = z
   // as a contactless lead — including the customer's real WhatsApp message,
   // which was swallowed here instead of being answered. Rejecting outright gives
   // whoever wired it up a 422 that says what is wrong, instead of silent junk.
-  .refine((d) => Boolean(d.phone?.trim()) || Boolean(d.email?.trim()), {
+  .refine((d) => Boolean(d.phone?.trim()) || cleanEmail(d.email) !== null, {
     message: "Provide at least a phone number or an email address — a lead with neither cannot be contacted.",
     path:    ["phone"],
   });
@@ -46,8 +59,8 @@ export const websiteFormSource: LeadSource = {
       orgId,
       sourceId:       null,  // injected by the route once it resolves the LeadSource row
       providerLeadId: d.providerLeadId ?? null,
-      name:           d.name  ?? null,
-      email:          d.email ?? null,
+      name:           d.name?.trim() || null,
+      email:          cleanEmail(d.email),
       phone:          normalizePhone(d.phone),
       rawPayload:     rawBody,
     };

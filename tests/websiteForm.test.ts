@@ -23,6 +23,38 @@ test("websiteForm: accepts a submission with only an email", () => {
   assert.equal(lead.phone, null);
 });
 
+test("websiteForm: the widget's exact payload with blank email and message saves the lead", () => {
+  const body = { name: "Rahul", phone: "9876543210", email: "", message: "" };
+  const lead = websiteFormSource.parse(body, ORG);
+  assert.equal(lead.phone, "+919876543210");
+  assert.equal(lead.email, null);
+  assert.equal(lead.name, "Rahul");
+});
+
+test("websiteForm: a mistyped email never costs a lead with a phone", () => {
+  const body = { name: "Rahul", phone: "9876543210", email: "rahul@gmail" };
+  const lead = websiteFormSource.parse(body, ORG);
+  assert.equal(lead.phone, "+919876543210");
+  assert.equal(lead.email, null);
+  assert.deepEqual(lead.rawPayload, body); // what they typed is still on record
+});
+
+test("websiteForm: a blank name is a missing name, not a rejected lead", () => {
+  const lead = websiteFormSource.parse({ name: "  ", phone: "9876543210" }, ORG);
+  assert.equal(lead.name, null);
+  assert.equal(lead.phone, "+919876543210");
+});
+
+test("websiteForm: a valid email is trimmed and kept", () => {
+  const lead = websiteFormSource.parse({ email: " rahul@example.com " }, ORG);
+  assert.equal(lead.email, "rahul@example.com");
+});
+
+test("websiteForm: a mistyped email with no phone is still rejected, nobody can be contacted", () => {
+  assert.throws(() => websiteFormSource.parse({ name: "Rahul", email: "rahul@gmail" }, ORG));
+  assert.throws(() => websiteFormSource.parse({ name: "Rahul", phone: "", email: "" }, ORG));
+});
+
 test("websiteForm: rejects a submission with neither phone nor email", () => {
   assert.throws(() => websiteFormSource.parse({ name: "Rahul" }, ORG));
 });
