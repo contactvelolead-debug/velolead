@@ -35,6 +35,9 @@ import { db } from "@/db/prisma";
 import { rateLimit, clientIp } from "@/lib/rateLimit";
 import { logger } from "@/lib/logger";
 import { verifyGupshupCallbackToken } from "@/lib/gupshupCallbackAuth";
+import { inboundContent } from "@/sources/whatsapp/inboundContent";
+import { recordDeliveryFailure } from "@/core/leads/recordDeliveryFailure";
+import { reportError } from "@/lib/reportError";
 
 // Per-key cap. Each accepted reply costs a Claude call, and Gupshup delivers one
 // event per request (no batching), so this can be tight.
@@ -49,9 +52,16 @@ const gupshupSchema = z.object({
   payload: z
     .object({
       id:      z.string().optional(),
+      gsId:    z.string().optional(), // Gupshup's own id: what a send returned to us
       source:  z.string().optional(),
       type:    z.string().optional(), // "text" | "image" | "location" | …
-      payload: z.object({ text: z.string().optional() }).passthrough().optional(),
+      payload: z.object({
+        text:    z.string().optional(),
+        title:   z.string().optional(), // tapped button or list row
+        caption: z.string().optional(),
+        code:    z.unknown().optional(),
+        reason:  z.unknown().optional(),
+      }).passthrough().optional(),
       sender:  z.object({ phone: z.string().optional(), name: z.string().optional() }).passthrough().optional(),
       context: z.object({ id: z.string().optional(), gsId: z.string().optional() }).passthrough().optional(),
       // Click-to-WhatsApp attribution. Gupshup's exact field name is NOT verified
@@ -108,12 +118,30 @@ export async function handleGupshupInbound(
   }
 
   const { app, type, payload } = parsed.data;
-  const text = payload?.payload?.text;
 
-  // Ignore everything that isn't an inbound user text message (delivery/status/etc).
-  if (type !== "message" || payload?.type !== "text" || !payload.source || !text) {
+  // A message WhatsApp could not deliver. Scoped to the org in the signed URL, so a
+  // receipt can only ever mark that org's own messages. Only an ack can come of it:
+  // no lead hangs on this, so a failure here must not make Gupshup redeliver.
+  if (type === "message-event" && payload?.type === "failed") {
+    try {
+      await recordDeliveryFailure({
+        orgId:      org.id,
+        messageIds: [payload.gsId, payload.id],
+        code:       payload.payload?.code,
+        reason:     payload.payload?.reason,
+      });
+    } catch (err) {
+      reportError(err, { route: "webhooks/gupshup", orgId: org.id, impact: "A failed delivery was not marked on its lead." });
+    }
     return NextResponse.json({ received: true });
   }
+
+  // Ignore everything that isn't an inbound user message (status events etc).
+  if (type !== "message" || !payload?.type || !payload.source) {
+    return NextResponse.json({ received: true });
+  }
+  const content = inboundContent(payload.type, payload.payload?.text ?? payload.payload?.title, payload.payload?.caption);
+  if (!content) return NextResponse.json({ received: true });
 
   // 4. The app name must resolve to the SAME org as the ingest key. A mismatch
   //    means someone is using their own URL to post another tenant's traffic —
@@ -152,7 +180,8 @@ export async function handleGupshupInbound(
   await handleInboundMessage({
     businessNumberKey,                  // app name, or this org's own key when absent
     fromPhone:         payload.source,  // sender's (lead's) WhatsApp number, E.164
-    text,
+    text:              content.text,
+    nonText:           content.nonText,
     providerMessageId: payload.id,
     contextMessageId:  payload.context?.id,
     // Names a lead created from a first-contact message (CTWA / wa.me / QR).

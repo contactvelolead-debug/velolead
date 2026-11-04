@@ -326,7 +326,24 @@ export async function handleNewLead({
     logger.info({ leadId, channel: channel.name }, "WhatsApp template — no AI first-message (no Claude spend)");
 
     // ── 6. Send ───────────────────────────────────────────────────────────────
-    const { channelMessageId, actualBody } = await channel.send({ to: lead, body, subject, leadId, waCreds });
+    let sent;
+    try {
+      sent = await channel.send({ to: lead, body, subject, leadId, waCreds });
+    } catch (err) {
+      // Rethrown so pg-boss retries. Without this event a lead whose retries ran out
+      // sat at NEW with no JOB left and nothing on screen to say it was never messaged.
+      const already = await db.event.findFirst({
+        where:  { orgId: lead.orgId, leadId, type: "FAILED", meta: { path: ["reason"], equals: "send_failed" } },
+        select: { id: true },
+      });
+      if (!already) {
+        await db.event.create({
+          data: { orgId: lead.orgId, leadId, type: "FAILED", meta: { reason: "send_failed", error: String(err).slice(0, 500) } },
+        });
+      }
+      throw err;
+    }
+    const { channelMessageId, actualBody } = sent;
     // SMS/WhatsApp use pre-approved templates so the text delivered to the lead
     // may differ from the AI-generated body. Store what was actually sent.
     const storedBody = actualBody ?? body;

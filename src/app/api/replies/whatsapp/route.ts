@@ -17,6 +17,8 @@ import { z } from "zod";
 import { verifySignature } from "@/sources/meta/verifySignature";
 import { handleInboundMessage } from "@/core/leads/handleInboundMessage";
 import { handleOwnerEcho } from "@/core/leads/handleOwnerEcho";
+import { recordMetaDeliveryFailures } from "@/core/leads/recordDeliveryFailure";
+import { inboundContent, metaMessageText } from "@/sources/whatsapp/inboundContent";
 import { rateLimit, clientIp } from "@/lib/rateLimit";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
@@ -55,7 +57,7 @@ const waMessageSchema = z.object({
   // conversation started from an ad. passthrough + unknown so an unexpected shape
   // can never fail parsing and drop the message.
   referral:  z.unknown().optional(),
-});
+}).passthrough(); // button replies and media captions live in type-specific keys
 
 const waChangeSchema = z.object({
   field: z.string(),
@@ -63,7 +65,7 @@ const waChangeSchema = z.object({
     metadata:  z.object({ phone_number_id: z.string() }).optional(),
     contacts:  z.array(z.object({ profile: z.object({ name: z.string() }) })).optional(),
     messages:  z.array(waMessageSchema).optional(),
-    statuses:  z.array(z.unknown()).optional(),  // delivery receipts — ignored
+    statuses:  z.array(z.unknown()).optional(),  // delivery receipts — only "failed" matters
     // smb_message_echoes (coexistence): what the owner sent from the WhatsApp
     // Business app. Kept as unknown here and parsed one by one below, so a single
     // unexpected echo can never fail the envelope and drop real lead replies.
@@ -157,7 +159,16 @@ export async function POST(req: NextRequest) {
 
       if (change.field !== "messages") continue;
       const { messages, statuses, metadata } = change.value;
-      if (statuses) continue; // delivery receipts — nothing to do
+      if (statuses) {
+        // Only an ack can come of a receipt: no lead hangs on it, so a failure here
+        // must not make Meta redeliver the whole batch.
+        try {
+          await recordMetaDeliveryFailures(metadata?.phone_number_id, statuses);
+        } catch (err) {
+          reportError(err, { route: "replies/whatsapp", impact: "A failed delivery was not marked on its lead." });
+        }
+        continue;
+      }
       if (!messages) continue;
 
       // WhatsApp profile name of the sender — names a brand-new lead created from
@@ -165,14 +176,17 @@ export async function POST(req: NextRequest) {
       const senderName = change.value.contacts?.[0]?.profile?.name ?? null;
 
       for (const msg of messages) {
-        if (msg.type !== "text" || !msg.text?.body) continue; // only handle text
+        const { text, caption } = metaMessageText(msg);
+        const content = inboundContent(msg.type, text, caption);
+        if (!content) continue;
 
         // Map Meta's payload → canonical, then hand off to the shared handler.
         // The tenant is the org that registered this business phone_number_id.
         await handleInboundMessage({
           businessNumberKey: metadata?.phone_number_id,
           fromPhone:         msg.from, // e.g. "919876543210"
-          text:              msg.text.body,
+          text:              content.text,
+          nonText:           content.nonText,
           providerMessageId: msg.id,
           contextMessageId:  msg.context?.id,
           senderName,

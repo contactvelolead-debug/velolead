@@ -53,6 +53,8 @@ export interface CanonicalInboundMessage {
   senderName?:        string | null;
   /** Raw provider `referral` object (Click-to-WhatsApp attribution), if any. */
   referral?:          unknown;
+  /** A voice note, photo or file. `text` is a placeholder the AI must not answer. */
+  nonText?:           boolean;
 }
 
 export async function handleInboundMessage(msg: CanonicalInboundMessage): Promise<void> {
@@ -69,6 +71,8 @@ export async function handleInboundMessage(msg: CanonicalInboundMessage): Promis
   // Resolve the org from the sender's per-org owner number first.
   const ownerOrgId = await resolveOwnerOrgId(fromNormalized, tenantOrg?.id);
   if (ownerOrgId) {
+    if (msg.nonText) return; // a placeholder is not a command, and must never be relayed
+
     const target = await resolveOwnerReplyTarget(ownerOrgId, msg.contextMessageId);
 
     // Every outcome is enqueued — including the ones with no lead. The worker owns
@@ -137,8 +141,10 @@ export async function handleInboundMessage(msg: CanonicalInboundMessage): Promis
 
     // ── Click-to-WhatsApp: no screening needed ──────────────────────────────
     // A referral means the conversation started from an ad. That IS a lead by
-    // construction, so skip the screener and keep the fast path fast.
-    if (referral) {
+    // construction, so skip the screener and keep the fast path fast. A voice note
+    // skips it too: the screener would only be judging our placeholder, and nothing
+    // is sent automatically, so a wrong call costs the owner one look.
+    if (referral || msg.nonText) {
       const ingested = await ingestLead(
         normalizeWhatsAppInboundLead({
           orgId:             tenantOrg.id,
@@ -216,7 +222,14 @@ export async function handleInboundMessage(msg: CanonicalInboundMessage): Promis
     channel:          "whatsapp",
     body:             text,
     channelMessageId: msg.providerMessageId,
+    skipQualify:      msg.nonText,
   });
+
+  if (msg.nonText) {
+    await db.event.create({
+      data: { orgId: lead.orgId, leadId: lead.id, type: "FAILED", meta: { reason: "non_text_message" } },
+    });
+  }
 }
 
 // ── Org resolution for an owner command ─────────────────────────────────────────

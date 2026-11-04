@@ -2,6 +2,10 @@
  * Unit tests for the inbound-WhatsApp (Click-to-WhatsApp) lead source.
  * Pure mapping — no DB, no network. Run: npm test
  */
+import { readFileSync } from "node:fs";
+import { inboundContent, metaMessageText } from "../src/sources/whatsapp/inboundContent";
+import { failedMetaStatuses } from "../src/core/leads/deliveryStatus";
+import { pickContactIssues } from "../src/core/leads/contactIssue";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -98,4 +102,92 @@ test("ad attribution survives into rawPayload and is readable by the UI", () => 
   const plain = normalizeWhatsAppInboundLead({ orgId: "org1", fromPhone: "9198", text: "hi" });
   assert.equal(whatsAppAdHeadline(plain.rawPayload), null);
   assert.equal(whatsAppAdHeadline(null), null);
+});
+
+// ── Non-text messages, failed deliveries, failed sends ─────────────────────
+
+const rootSrc = (p: string) => readFileSync(p, "utf8").replace(/\r\n/g, "\n");
+
+test("a voice note or photo becomes a stored message, never a dropped one", () => {
+  assert.deepEqual(inboundContent("audio"), { text: "[voice note]", nonText: true });
+  assert.deepEqual(inboundContent("voice"), { text: "[voice note]", nonText: true });
+  assert.deepEqual(inboundContent("image"), { text: "[photo]", nonText: true });
+  assert.deepEqual(inboundContent("image", undefined, "price?"), { text: "[photo] price?", nonText: true });
+  assert.deepEqual(inboundContent("file"), { text: "[document]", nonText: true });
+  assert.equal(inboundContent("some_future_type")?.nonText, true);
+});
+
+test("real words stay ordinary text, including a tapped button", () => {
+  assert.deepEqual(inboundContent("text", "hello"), { text: "hello", nonText: false });
+  assert.deepEqual(inboundContent("button", "Yes"), { text: "Yes", nonText: false });
+  assert.deepEqual(inboundContent("quick_reply", "Yes"), { text: "Yes", nonText: false });
+  assert.equal(metaMessageText({ type: "button", button: { text: "Yes" } }).text, "Yes");
+  assert.equal(metaMessageText({ type: "interactive", interactive: { button_reply: { title: "No" } } }).text, "No");
+  assert.equal(metaMessageText({ type: "image", image: { caption: "rate?" } }).caption, "rate?");
+});
+
+test("a reaction or system notice is not a customer speaking", () => {
+  assert.equal(inboundContent("reaction"), null);
+  assert.equal(inboundContent("system"), null);
+});
+
+test("[source] a non-text message never reaches the AI or the owner-command path", () => {
+  const s = rootSrc("src/core/leads/handleInboundMessage.ts");
+  assert.match(s, /if \(msg\.nonText\) return;/);
+  assert.match(s, /if \(referral \|\| msg\.nonText\) \{/);
+  assert.match(s, /skipQualify:\s+msg\.nonText/);
+  assert.match(s, /reason: "non_text_message"/);
+});
+
+test("only a failed Meta status is picked up, and a bad one is skipped safely", () => {
+  assert.deepEqual(
+    failedMetaStatuses([
+      { id: "a", status: "delivered" },
+      { id: "b", status: "failed", errors: [{ code: 131026, title: "Undeliverable" }] },
+      { status: "failed" },
+      "junk",
+    ]),
+    [{ id: "b", code: 131026, reason: "Undeliverable" }],
+  );
+});
+
+test("[source] both webhooks stop ignoring failed deliveries", () => {
+  assert.match(rootSrc("src/app/api/replies/whatsapp/route.ts"), /recordMetaDeliveryFailures\(metadata\?\.phone_number_id, statuses\)/);
+  assert.match(rootSrc("src/sources/whatsapp/gupshupInbound.ts"), /type === "message-event" && payload\?\.type === "failed"/);
+  const core = rootSrc("src/core/leads/recordDeliveryFailure.ts");
+  assert.match(core, /orgId, direction: "OUTBOUND"/, "a receipt can only match this org's own sent messages");
+});
+
+test("[source] a send that throws leaves a FAILED event and is still retried", () => {
+  const s = rootSrc("src/core/pipeline/handleNewLead.ts");
+  const start = s.indexOf("sent = await channel.send");
+  const mark  = s.indexOf('reason: "send_failed"', start);
+  const again = s.indexOf("throw err;", mark);
+  assert.ok(start !== -1 && mark !== -1 && again !== -1);
+});
+
+test("a retry that works clears the failure badge", () => {
+  const events = [
+    { leadId: "l", type: "RESPONSE_SENT", meta: {} },
+    { leadId: "l", type: "FAILED", meta: { reason: "send_failed" } },
+  ];
+  assert.equal(pickContactIssues(events).has("l"), false);
+});
+
+test("a failure after the last success still shows", () => {
+  const events = [
+    { leadId: "l", type: "FAILED", meta: { reason: "delivery_failed" } },
+    { leadId: "l", type: "RESPONSE_SENT", meta: {} },
+  ];
+  assert.equal(pickContactIssues(events).get("l")?.label, "⚠ Not delivered");
+});
+
+test("a reply never hides a permanent issue like STOP or a screened-out sender", () => {
+  for (const reason of ["lead_opted_out", "not_an_enquiry"]) {
+    const events = [
+      { leadId: "l", type: "REPLY_RECEIVED", meta: {} },
+      { leadId: "l", type: "FAILED", meta: { reason } },
+    ];
+    assert.equal(pickContactIssues(events).has("l"), true, reason);
+  }
 });

@@ -15,6 +15,10 @@ import { db } from "@/db/prisma";
 /** Event types that explain a missing/paused auto-response, newest wins. */
 const ISSUE_EVENT_TYPES = ["FAILED", "OUTREACH_PAUSED_BILLING", "FAIR_USE_CAP_REACHED"] as const;
 
+/** A later send or customer reply proves these are over, so the badge must clear. */
+const RESOLVING_EVENT_TYPES = ["RESPONSE_SENT", "REPLY_RECEIVED"] as const;
+const RESOLVABLE_REASONS = new Set(["send_failed", "delivery_failed", "non_text_message"]);
+
 /**
  * Severity of a contact issue. Deliberately NOT `BadgeVariant` — core/ stays
  * framework-agnostic and must not import from components/. These two names are a
@@ -66,6 +70,24 @@ const FAILED_REASONS: Record<string, ContactIssue> = {
     action:  "If they are a customer, open the conversation and reply — we'll take it from there.",
     variant: "suspect",
   },
+  send_failed: {
+    label:   "⚠ Message not sent",
+    detail:  "Our first WhatsApp message to this lead failed to send. We retry for about 15 minutes, then stop.",
+    action:  "Call this lead now, and check your WhatsApp connection under Settings → Channels.",
+    variant: "blocked",
+  },
+  delivery_failed: {
+    label:   "⚠ Not delivered",
+    detail:  "WhatsApp accepted a message for this lead but could not deliver it. The number may not be on WhatsApp.",
+    action:  "Call this lead instead of waiting for a reply.",
+    variant: "blocked",
+  },
+  non_text_message: {
+    label:   "🎤 Voice note or media",
+    detail:  "This person sent a voice note, photo or file. The AI cannot read those, so it did not reply.",
+    action:  "Call them, or open this lead and ask them to type their question.",
+    variant: "suspect",
+  },
   facebook_link_only: {
     label:   "⚠ Details in Meta",
     detail:  "Facebook sent a notification without the lead's contact details.",
@@ -106,6 +128,28 @@ function toIssue(type: string, meta: unknown): ContactIssue {
 }
 
 /**
+ * Current issue per lead from events sorted newest first. The newest issue wins,
+ * unless a newer send or reply has already resolved it.
+ */
+export function pickContactIssues(
+  events: { leadId: string; type: string; meta: unknown }[],
+): Map<string, ContactIssue> {
+  const out = new Map<string, ContactIssue>();
+  const resolved = new Set<string>();
+  for (const ev of events) {
+    if ((RESOLVING_EVENT_TYPES as readonly string[]).includes(ev.type)) {
+      resolved.add(ev.leadId);
+      continue;
+    }
+    if (out.has(ev.leadId)) continue;
+    const reason = (ev.meta as { reason?: unknown } | null)?.reason;
+    if (resolved.has(ev.leadId) && typeof reason === "string" && RESOLVABLE_REASONS.has(reason)) continue;
+    out.set(ev.leadId, toIssue(ev.type, ev.meta));
+  }
+  return out;
+}
+
+/**
  * Latest contact issue per lead, for a batch of leads. Org-scoped: the query
  * carries orgId itself rather than trusting the caller's lead list.
  *
@@ -115,20 +159,15 @@ export async function getContactIssues(
   orgId: string,
   leadIds: string[],
 ): Promise<Map<string, ContactIssue>> {
-  const out = new Map<string, ContactIssue>();
-  if (leadIds.length === 0) return out;
+  if (leadIds.length === 0) return new Map();
 
   const events = await db.event.findMany({
-    where:   { orgId, leadId: { in: leadIds }, type: { in: [...ISSUE_EVENT_TYPES] } },
+    where:   { orgId, leadId: { in: leadIds }, type: { in: [...ISSUE_EVENT_TYPES, ...RESOLVING_EVENT_TYPES] } },
     orderBy: { createdAt: "desc" },
     select:  { leadId: true, type: true, meta: true },
   });
 
-  // Newest-first ordering means the first row seen for a lead is the current one.
-  for (const ev of events) {
-    if (!out.has(ev.leadId)) out.set(ev.leadId, toIssue(ev.type, ev.meta));
-  }
-  return out;
+  return pickContactIssues(events);
 }
 
 /** Single-lead convenience wrapper for the lead detail page. */
