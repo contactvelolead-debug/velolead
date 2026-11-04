@@ -35,19 +35,23 @@ type View = "status" | "warning" | "form";
 
 const MODE_LABELS: Record<string, string> = {
   cloud_api:    "New Cloud API number",
-  coexistence:  "Existing number (coexistence)",
+  coexistence:  "Coexistence number",
 };
 
 export function WhatsAppConnect({
   connected,
   isAdmin,
   gupshupAvailable = false,
+  metaCloudAvailable = false,
   targetOrgId,
   inboundCallbackUrl,
 }: {
   connected:        WaStatus | null;
   isAdmin:          boolean;
   gupshupAvailable?: boolean; // true when partner 1-click signup is configured server-side
+  /** True when META_APP_SECRET is set. Without it every Meta webhook fails its
+   *  signature check, so a Meta Cloud number could send but never hear a reply. */
+  metaCloudAvailable?: boolean;
   /** Set when an agency is configuring one of ITS client businesses. Undefined
    *  on a customer's own settings page — the server re-verifies either way. */
   targetOrgId?:     string;
@@ -61,6 +65,13 @@ export function WhatsAppConnect({
   // Meta Cloud API, asking for a Phone Number ID and an EAAG… token, neither of
   // which Gupshup ever gives you. The promise and the form disagreed.
   const [formProvider, setFormProvider] = useState<"meta_cloud" | "gupshup">("meta_cloud");
+
+  // The warning explains the two Meta number types, so it only belongs on that route.
+  const openManualForm = () => {
+    const isMeta = connected ? connected.provider !== "gupshup" : metaCloudAvailable;
+    if (!connected) setFormProvider(isMeta ? "meta_cloud" : "gupshup");
+    setView(isMeta ? "warning" : "form");
+  };
 
   return (
     <Card className="space-y-4">
@@ -86,7 +97,7 @@ export function WhatsAppConnect({
             connected={connected}
             isAdmin={isAdmin}
             targetOrgId={targetOrgId}
-            onEdit={() => setView("warning")}
+            onEdit={openManualForm}
           />
         ) : (
           <div className="space-y-3">
@@ -94,11 +105,12 @@ export function WhatsAppConnect({
             {!isAdmin ? (
               <p className="text-xs text-gray-400 italic">Only an admin can connect WhatsApp.</p>
             ) : gupshupAvailable ? (
-              <OneClickConnect targetOrgId={targetOrgId} onManual={() => setView("warning")} />
+              <OneClickConnect targetOrgId={targetOrgId} onManual={openManualForm} />
             ) : (
               <GuidedConnect
                 onEnterDetails={() => { setFormProvider("gupshup"); setView("form"); }}
                 onAdvanced={()     => { setFormProvider("meta_cloud"); setView("warning"); }}
+                showMetaCloud={metaCloudAvailable}
               />
             )}
           </div>
@@ -146,6 +158,7 @@ export function WhatsAppConnect({
         <ConnectForm
           connected={connected}
           defaultProvider={formProvider}
+          metaCloudAvailable={metaCloudAvailable}
           targetOrgId={targetOrgId}
           inboundCallbackUrl={inboundCallbackUrl}
           onDone={() => setView("status")}
@@ -182,9 +195,11 @@ const GUPSHUP_DASHBOARD_URL = "https://apps.gupshup.io/whatsapp/dashboard";
 function GuidedConnect({
   onEnterDetails,
   onAdvanced,
+  showMetaCloud,
 }: {
   onEnterDetails: () => void;
   onAdvanced: () => void;
+  showMetaCloud: boolean;
 }) {
   const [visited, setVisited] = useState(false);
 
@@ -208,8 +223,10 @@ function GuidedConnect({
           <li>
             <b className="text-ink">Gupshup and Meta</b> charge for the WhatsApp messages
             themselves, billed to your own Gupshup wallet. Meta&rsquo;s published rate is about
-            ₹0.14 a message including GST; when a lead messages you first, replying inside the next
-            24&nbsp;hours is free.
+            ₹0.14 a message including GST. When a lead messages you first, plain replies inside the
+            next 24&nbsp;hours are free for the first 1,000 a month on each number, then charged;
+            template messages are charged even then. Gupshup may add its own fee, so check their
+            pricing when you sign up.
           </li>
           <li>
             <b className="text-ink">Roughly what to expect:</b> around ₹100–200 a month at 100
@@ -310,19 +327,21 @@ function GuidedConnect({
       {/* The only real ALTERNATIVE on this page. It sat directly under three
           numbered steps and a "coming soon" box, so the whole screen read as a
           menu of options — the founder read it that way himself. */}
-      <div className="pt-1">
-        <p className="text-xs text-gray-500">
-          <b className="text-ink">Different route:</b> already have your own Meta Cloud API
-          number? Then you skip all three steps above.
-        </p>
-        <button
-          type="button"
-          onClick={onAdvanced}
-          className="text-xs text-gray-500 hover:text-ink underline underline-offset-2 mt-1"
-        >
-          Connect a Meta Cloud API number instead
-        </button>
-      </div>
+      {showMetaCloud && (
+        <div className="pt-1">
+          <p className="text-xs text-gray-500">
+            <b className="text-ink">Different route:</b> already have your own Meta Cloud API
+            number? Then you skip all three steps above.
+          </p>
+          <button
+            type="button"
+            onClick={onAdvanced}
+            className="text-xs text-gray-500 hover:text-ink underline underline-offset-2 mt-1"
+          >
+            Connect a Meta Cloud API number instead
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -706,9 +725,10 @@ function WarningStep({ onContinue, onCancel }: { onContinue: () => void; onCance
           your customers should recognise.
         </p>
         <p>
-          <strong>“Existing number (coexistence)”</strong> — keep using your current WhatsApp Business
-          number. You and Velolead both send from the same number; your existing chats stay intact.
-          Choose this if your customers already know this number.
+          <strong>“Already set up for coexistence”</strong> — your number already runs on both the
+          WhatsApp Business app and the Cloud API, set up through a Meta Tech Provider or Solution
+          Partner. You and Velolead both send from it. Velolead cannot start coexistence on a number
+          for you yet.
         </p>
         <p>
           <strong>“New Cloud API number”</strong> — a fresh number dedicated to the WhatsApp Cloud API.
@@ -732,6 +752,7 @@ function WarningStep({ onContinue, onCancel }: { onContinue: () => void; onCance
 function ConnectForm({
   connected,
   defaultProvider = "meta_cloud",
+  metaCloudAvailable = false,
   onDone,
   onCancel,
   targetOrgId,
@@ -741,6 +762,7 @@ function ConnectForm({
   /** Preselected by the route that opened this form. Ignored when editing an
    *  existing connection, where the stored provider is the only right answer. */
   defaultProvider?: "meta_cloud" | "gupshup";
+  metaCloudAvailable?: boolean;
   onDone:    () => void;
   onCancel:  () => void;
   targetOrgId?: string;
@@ -767,6 +789,8 @@ function ConnectForm({
   const [isPending, start] = useTransition();
 
   const isGupshup = provider === "gupshup";
+  // A number already on Meta Cloud keeps its option, so editing it still works.
+  const showMetaOption = metaCloudAvailable || (isEdit && connected?.provider !== "gupshup");
   // Switching provider on an existing connection needs a fresh credential — a Meta
   // token is not a Gupshup API key, so the server rejects reusing the stored one.
   const providerChanged = isEdit && (connected?.provider ?? "meta_cloud") !== provider;
@@ -816,7 +840,7 @@ function ConnectForm({
             title: "I use Meta WhatsApp Cloud API directly",
             desc: " — you manage your own Meta app, Phone Number ID and permanent token.",
           },
-        ]).map((p) => (
+        ]).filter((p) => p.v === "gupshup" || showMetaOption).map((p) => (
           <label
             key={p.v}
             className="flex items-start gap-3 p-3 border border-border rounded-lg cursor-pointer hover:bg-canvas has-[:checked]:border-brand has-[:checked]:bg-brand/5 transition-colors"
@@ -863,11 +887,11 @@ function ConnectForm({
               />
               <span className="text-sm">
                 <strong className="text-ink">
-                  {m === "coexistence" ? "Keep my existing number" : "New Cloud API number"}
+                  {m === "coexistence" ? "Already set up for coexistence" : "New Cloud API number"}
                 </strong>
                 <span className="text-gray-500">
                   {m === "coexistence"
-                    ? " — your customers keep seeing the number they already know."
+                    ? " — a Meta partner already connected this number to both the app and the Cloud API."
                     : " — a fresh number dedicated to automation."}
                 </span>
               </span>
@@ -905,7 +929,7 @@ function ConnectForm({
               <>Click <strong>API Key</strong> (or Access&nbsp;Key) → <strong>Copy</strong>. This is your Gupshup API key below.</>,
               <>Your <strong>WhatsApp number</strong> is the number onboarded on that app — digits only, with country code, no <code>+</code>.</>,
             ]}
-            footer="Nothing here needs Meta approval. Gupshup's self-serve tier has no monthly fee — you pay only per message."
+            footer="Meta must still approve your message templates; we show you those next. Check Gupshup's current pricing when you sign up."
           />
           {inboundCallbackUrl && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2">

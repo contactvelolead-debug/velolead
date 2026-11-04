@@ -121,7 +121,7 @@ export default async function DashboardPage() {
           <EmptyState
             icon="📭"
             title="No leads yet"
-            description="Connect your Facebook page or add a lead manually to get started."
+            description="Connect a lead source or add a lead manually to get started."
           />
         ) : (
           <div className="space-y-3">

@@ -4,6 +4,7 @@ import { leadRepo, withPausedLeads } from "@/db/repositories/leadRepo";
 import { rankLeads, extractEnquiry } from "@/core/leads/rankLeads";
 import { isFacebookViaEmail, isWhatsAppInbound, whatsAppAdHeadline } from "@/core/leads/leadSource";
 import { db } from "@/db/prisma";
+import { env } from "@/lib/env";
 import { Badge, EmptyState, ContactIssueNotice, TakeoverBadge } from "@/components/ui";
 import { getWaitingSince } from "@/core/leads/humanTakeover";
 import type { BadgeVariant } from "@/components/ui";
@@ -134,7 +135,8 @@ export default async function LeadsPage({
       )}
 
       {/* ── Connect Facebook CTA ─────────────────────────────────────────── */}
-      {!hasLiveSource && (
+      {/* Same gate as /sources: without META_APP_ID this link can only return a 500. */}
+      {!hasLiveSource && env.META_APP_ID && (
         <a
           href="/api/auth/facebook"
           className="flex items-center gap-3 p-4 bg-blue-50 border border-blue-200 rounded-xl hover:bg-blue-100 transition-colors"
@@ -143,7 +145,7 @@ export default async function LeadsPage({
           <div className="min-w-0">
             <p className="font-bold text-sm text-blue-900">Connect your Facebook Page</p>
             <p className="text-xs text-blue-600 mt-0.5">
-              Auto-respond to Meta leads in 60 s — takes under 3 minutes →
+              Auto-respond to your Meta Lead Ads leads →
             </p>
           </div>
         </a>
@@ -209,7 +211,7 @@ export default async function LeadsPage({
         <EmptyState
           icon="📭"
           title="No leads yet"
-          description="Connect your Facebook page or add a lead manually."
+          description="Connect a lead source or add a lead manually."
         />
       )}
 

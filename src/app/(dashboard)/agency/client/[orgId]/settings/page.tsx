@@ -232,6 +232,7 @@ export default async function ClientSettingsPage({
         connected={connected}
         isAdmin={isAdmin}
         gupshupAvailable={isGupshupOnboardingConfigured()}
+        metaCloudAvailable={Boolean(env.META_APP_SECRET)}
         targetOrgId={clientOrg.id}
         inboundCallbackUrl={clientCallbackUrl}
       />

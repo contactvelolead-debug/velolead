@@ -64,6 +64,35 @@ test("the cost of using a live number is stated before the Gupshup button", () =
   assert.match(src, /Migrate\s+existing phone number/);
 });
 
+test("the Meta Cloud route is hidden while its webhooks cannot work", () => {
+  // Without META_APP_SECRET every Meta webhook throws at the signature check, so
+  // that number could send but would never hear a reply.
+  assert.match(src, /\{showMetaCloud && \(/);
+  assert.match(src, /\.filter\(\(p\) => p\.v === "gupshup" \|\| showMetaOption\)/);
+  for (const page of ["settings/channels/page.tsx", "agency/client/[orgId]/settings/page.tsx"]) {
+    const p = readFileSync(new URL(`../src/app/(dashboard)/${page}`, import.meta.url), "utf8");
+    assert.match(p, /metaCloudAvailable=\{Boolean\(env\.META_APP_SECRET\)\}/, page);
+  }
+});
+
+test("a Gupshup number being edited skips the Meta number warning", () => {
+  assert.match(src, /onEdit=\{openManualForm\}/);
+  assert.match(src, /connected \? connected\.provider !== "gupshup" : metaCloudAvailable/);
+});
+
+test("the screens no longer make the promises that turned out false", () => {
+  const billing = readFileSync(new URL("../src/app/(dashboard)/billing/page.tsx", import.meta.url), "utf8");
+  const leads   = readFileSync(new URL("../src/app/(dashboard)/leads/page.tsx", import.meta.url), "utf8");
+  assert.equal(src.includes("Nothing here needs Meta approval"), false);
+  assert.equal(src.includes("Keep my existing number"), false);
+  assert.equal(/24&nbsp;hours is free/.test(src), false);
+  assert.equal(/messaging you is free/.test(billing), false);
+  assert.match(src, /first 1,000/);
+  assert.match(billing, /first 1,000/);
+  assert.match(leads, /!hasLiveSource && env\.META_APP_ID && \(/, "the Facebook card needs its app configured");
+  assert.equal(leads.includes("under 3 minutes"), false);
+});
+
 test("each step says which site it happens on", () => {
   // Three steps that all look alike read as three choices. The founder read his
   // own screen that way, so the labels are load-bearing, not decoration.

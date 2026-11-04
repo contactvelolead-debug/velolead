@@ -466,7 +466,9 @@ export default async function BillingPage({
         <p className="text-xs text-gray-600 leading-relaxed mt-2">
           <b className="text-ink">WhatsApp message charges are billed separately by Gupshup</b>,
           from your own account — Meta&rsquo;s published rate is about ₹0.14 a message including
-          GST, and replying within 24 hours of a lead messaging you is free. Expect roughly
+          GST. Plain replies inside 24 hours of a lead messaging you are free for the first 1,000
+          a month on each number, then charged; template messages are charged even then. Gupshup
+          may add its own fee. Expect roughly
           ₹100–200 a month at 100 leads. <b className="text-ink">We add no markup.</b>
         </p>
         <p className="text-xs text-gray-500 leading-relaxed mt-2">

@@ -107,6 +107,7 @@ export default async function ChannelsPage() {
         connected={connected}
         isAdmin={isAdmin}
         gupshupAvailable={isGupshupOnboardingConfigured()}
+        metaCloudAvailable={Boolean(env.META_APP_SECRET)}
         inboundCallbackUrl={inboundCallbackUrl}
       />
 

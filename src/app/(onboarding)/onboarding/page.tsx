@@ -285,8 +285,8 @@ function SourceStep({
         </h1>
         <p className="mt-1.5 text-sm text-gray-500 leading-relaxed">
           {metaAvailable
-            ? "Velolead auto-responds to every new Meta lead within 60 seconds — in Hinglish, so nothing falls through the cracks. Takes under 3 minutes."
-            : "Velolead auto-responds to every new lead within 60 seconds, in Hinglish. Pick how your leads reach you — most businesses are live in under 3 minutes."}
+            ? "Velolead auto-responds to every new Meta lead within 60 seconds — in Hinglish, so nothing falls through the cracks."
+            : "Velolead auto-responds to every new lead within 60 seconds, in Hinglish. Pick how your leads reach you."}
         </p>
       </div>
 
