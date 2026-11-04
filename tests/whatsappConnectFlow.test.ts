@@ -60,7 +60,7 @@ test("the cost of using a live number is stated before the Gupshup button", () =
   assert.ok(warning < button, "the warning must come before the Gupshup button");
   assert.match(src, /separate number just for leads/);
   assert.match(src, /erases its chat history/);
-  assert.match(src, /cannot go back to the WhatsApp Business app/);
+  assert.match(src, /plan on the number staying off the app/);
   assert.match(src, /Migrate\s+existing phone number/);
 });
 

@@ -230,7 +230,8 @@ function GuidedConnect({
       <div className="border border-amber-200 bg-amber-50 rounded-xl p-4 space-y-2">
         <p className="text-sm font-bold text-amber-900">Before you start — pick the right number</p>
         <p className="text-xs text-amber-800 leading-relaxed">
-          Gupshup cannot use a number that is active on the WhatsApp or WhatsApp Business app.
+          On this route, Gupshup needs a number that is not active on the WhatsApp or WhatsApp
+          Business app.
         </p>
         <ul className="text-xs text-amber-800 space-y-1.5 pt-0.5">
           <li>
@@ -239,8 +240,8 @@ function GuidedConnect({
           </li>
           <li>
             <b>Using your current number</b> means deleting its WhatsApp account from the app first.
-            That erases its chat history and removes it from its WhatsApp groups, and the number
-            cannot go back to the WhatsApp Business app. Back up your chats first.
+            That erases its chat history and removes it from its WhatsApp groups, and you should
+            plan on the number staying off the app. Back up your chats first.
           </li>
           <li>
             <b>Already on another WhatsApp API provider?</b> Nothing to delete. Choose &ldquo;Migrate
