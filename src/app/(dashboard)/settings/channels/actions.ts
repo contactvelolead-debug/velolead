@@ -30,7 +30,7 @@ import {
 import { db } from "@/db/prisma";
 import { TEMPLATE_STATUS_SELF_MANAGED, TEMPLATE_STATUS_PROVISION_FAILED } from "@/messaging/whatsapp/waCreds";
 import { encryptToken, decryptToken } from "@/lib/tokenCrypto";
-import { listAppTemplates } from "@/messaging/whatsapp/providers/gupshup";
+import { listAppTemplates, safeGupshupBaseUrl } from "@/messaging/whatsapp/providers/gupshup";
 import { logger } from "@/lib/logger";
 
 type ChannelKey = "whatsapp" | "email";
@@ -171,6 +171,11 @@ export async function connectWhatsApp(input: unknown, targetOrgId?: string): Pro
     if (!appName)      return { error: "Gupshup App Name is required." };
     if (!sourceNumber) return { error: "Gupshup WhatsApp number is required (digits with country code)." };
 
+    const apiBaseUrl = d.gupshupApiBaseUrl?.trim() ? safeGupshupBaseUrl(d.gupshupApiBaseUrl) : null;
+    if (d.gupshupApiBaseUrl?.trim() && !apiBaseUrl) {
+      return { error: "The Gupshup API address must be an https://…gupshup.io address. Leave it blank to use the default." };
+    }
+
     // The app name is unique within Gupshup and is exactly what their inbound
     // webhook sends as `app`, so it is the natural tenant key for this org.
     phoneNumberId = appName;
@@ -178,7 +183,7 @@ export async function connectWhatsApp(input: unknown, targetOrgId?: string): Pro
     providerConfig = {
       appName,
       sourceNumber,
-      ...(d.gupshupApiBaseUrl?.trim() ? { apiBaseUrl: d.gupshupApiBaseUrl.trim() } : {}),
+      ...(apiBaseUrl ? { apiBaseUrl } : {}),
       // Deliberately NO templateStatus: that field exists for PARTNER-provisioned
       // templates awaiting approval, and templatesPending() would defer first
       // contact if it were set. A manually-connected org manages its own approved

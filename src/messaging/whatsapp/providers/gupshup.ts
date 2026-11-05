@@ -56,6 +56,52 @@ export interface GupshupProviderConfig {
   templateIds?: Record<string, string>;
 }
 
+/**
+ * The base URL an org may send through, or null if it may not be used.
+ *
+ * The org supplies this value, and our server then POSTs to it with their API key
+ * and hands the response's error text back to them. Unchecked, any trial signup
+ * could point our server at an internal address and read the answer, or collect a
+ * partner-issued key it was never shown. So: https, Gupshup's own domain, default
+ * port, nothing smuggled in the userinfo.
+ *
+ * GUPSHUP_ALLOW_LOCAL_MOCK lets a local test run reach a mock server. It must stay
+ * unset on Render.
+ */
+export function safeGupshupBaseUrl(raw: unknown): string | null {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (url.username || url.password || url.search || url.hash) return null;
+
+  const isGupshup =
+    url.protocol === "https:" &&
+    url.port === "" &&
+    (url.hostname === "gupshup.io" || url.hostname.endsWith(".gupshup.io"));
+  const isLocalMock =
+    process.env.GUPSHUP_ALLOW_LOCAL_MOCK === "true" &&
+    (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+  if (!isGupshup && !isLocalMock) return null;
+
+  return url.toString().replace(/\/+$/, "");
+}
+
+/**
+ * A stored URL that fails the check is ignored rather than refused: the key still
+ * goes only to Gupshup, and the lead still gets its message.
+ */
+function gupshupBaseOrDefault(raw: unknown): string {
+  const safe = safeGupshupBaseUrl(raw);
+  if (!safe && typeof raw === "string" && raw.trim()) {
+    logger.warn({}, "gupshup: ignoring a stored base URL outside gupshup.io — using the default");
+  }
+  return safe ?? DEFAULT_API_BASE;
+}
+
 /** Thrown on a Gupshup API failure. Same contract as MetaWhatsAppError: callers either
  *  swallow it (sendWAText) or let it propagate (cloudApiChannel / owner alert rethrow). */
 export class GupshupError extends Error {
@@ -87,9 +133,7 @@ function resolveGupshup(creds?: WhatsAppSendCreds | null): {
     throw new GupshupError(0, "Gupshup: providerConfig.sourceNumber is required");
   }
 
-  const baseUrl = (typeof cfg.apiBaseUrl === "string" && cfg.apiBaseUrl.trim())
-    ? cfg.apiBaseUrl.trim().replace(/\/+$/, "")
-    : DEFAULT_API_BASE;
+  const baseUrl = gupshupBaseOrDefault(cfg.apiBaseUrl);
 
   return {
     apiKey,
@@ -214,7 +258,7 @@ export interface GupshupTemplateRow {
 
 /** Derive the /sm/api base from the wa base, honouring an apiBaseUrl override. */
 function smApiBase(apiBaseUrl?: string): string {
-  const wa = (apiBaseUrl?.trim().replace(/\/+$/, "")) || DEFAULT_API_BASE;
+  const wa = gupshupBaseOrDefault(apiBaseUrl);
   // ".../wa/api/v1" → ".../sm/api"; anything unexpected falls back to the host root.
   const host = wa.replace(/\/wa\/api\/v1$/, "").replace(/\/+$/, "");
   return `${host}/sm/api`;

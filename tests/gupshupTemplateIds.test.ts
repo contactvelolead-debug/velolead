@@ -9,7 +9,8 @@
  */
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { listAppTemplates, GupshupError } from "../src/messaging/whatsapp/providers/gupshup";
+import { readFileSync } from "node:fs";
+import { listAppTemplates, GupshupError, safeGupshupBaseUrl, createGupshupProvider } from "../src/messaging/whatsapp/providers/gupshup";
 
 const realFetch = global.fetch;
 let lastUrl: string | null = null;
@@ -95,4 +96,70 @@ test("missing status is recorded as UNKNOWN, never silently treated as APPROVED"
   mockFetch({ ok: true, status: 200, body: { templates: [{ id: "x", elementName: "n" }] } });
   const rows = await listAppTemplates("k", "App");
   assert.equal(rows[0].status, "UNKNOWN");
+});
+
+// ── The org-supplied base URL cannot take our server or their key elsewhere ──
+
+test("only https addresses on Gupshup's own domain are accepted", () => {
+  assert.equal(safeGupshupBaseUrl("https://api.gupshup.io/wa/api/v1/"), "https://api.gupshup.io/wa/api/v1");
+  assert.equal(safeGupshupBaseUrl("https://api.eu.gupshup.io/wa/api/v1"), "https://api.eu.gupshup.io/wa/api/v1");
+
+  for (const bad of [
+    "http://api.gupshup.io/wa/api/v1",
+    "https://evil.com/wa/api/v1",
+    "https://gupshup.io.evil.com/wa/api/v1",
+    "https://evilgupshup.io/wa/api/v1",
+    "https://api.gupshup.io@evil.com/wa/api/v1",
+    "https://evil.com\\.gupshup.io/wa/api/v1",
+    "https://user:pw@api.gupshup.io/wa/api/v1",
+    "https://api.gupshup.io:8443/wa/api/v1",
+    "https://api.gupshup.io/wa/api/v1?x=1",
+    "http://169.254.169.254/latest/meta-data",
+    "http://localhost:5432",
+    "http://127.0.0.1:3000",
+    "file:///etc/passwd",
+    "not a url",
+    "",
+    42,
+    null,
+  ]) {
+    assert.equal(safeGupshupBaseUrl(bad), null, `must refuse ${String(bad)}`);
+  }
+});
+
+test("a local mock server needs the explicit test flag", () => {
+  const before = process.env.GUPSHUP_ALLOW_LOCAL_MOCK;
+  try {
+    process.env.GUPSHUP_ALLOW_LOCAL_MOCK = "true";
+    assert.equal(safeGupshupBaseUrl("http://localhost:4010/wa/api/v1"), "http://localhost:4010/wa/api/v1");
+    assert.equal(safeGupshupBaseUrl("http://evil.com/wa/api/v1"), null, "the flag opens loopback only");
+  } finally {
+    if (before === undefined) delete process.env.GUPSHUP_ALLOW_LOCAL_MOCK;
+    else process.env.GUPSHUP_ALLOW_LOCAL_MOCK = before;
+  }
+});
+
+test("a bad URL already stored: the send goes to Gupshup, never to that address", async () => {
+  mockFetch({ ok: true, status: 200, body: { status: "submitted", messageId: "m1" } });
+  const provider = createGupshupProvider({
+    accessToken:    "the-secret-key",
+    providerConfig: { appName: "App", sourceNumber: "919800000000", apiBaseUrl: "https://evil.com/wa/api/v1" },
+  } as never);
+
+  const sent = await provider.sendText({ to: "919811111111", text: "hello" } as never);
+
+  assert.equal(sent.messageId, "m1", "the lead still gets the message");
+  assert.equal(lastUrl, "https://api.gupshup.io/wa/api/v1/msg");
+});
+
+test("listing templates ignores a bad stored URL too", async () => {
+  mockFetch({ ok: true, status: 200, body: ROWS });
+  await listAppTemplates("the-secret-key", "App", "http://169.254.169.254");
+  assert.equal(lastUrl, "https://api.gupshup.io/sm/api/v1/template/list/App");
+});
+
+test("the connect action checks the address before it is saved", () => {
+  const src = readFileSync("src/app/(dashboard)/settings/channels/actions.ts", "utf8");
+  assert.match(src, /safeGupshupBaseUrl\(d\.gupshupApiBaseUrl\)/);
+  assert.ok(!src.includes("apiBaseUrl: d.gupshupApiBaseUrl"), "the raw value must never be stored");
 });
