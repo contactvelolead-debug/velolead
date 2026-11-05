@@ -41,6 +41,8 @@ import { runSubscriptionReconciliation } from "@/core/billing/reconcileSubscript
 import { withCronLock, CRON_LOCK } from "@/queue/withCronLock";
 import { writeHeartbeat, HEARTBEAT_INTERVAL_MS } from "@/core/health/workerHeartbeat";
 import { reportError }          from "@/lib/reportError";
+import type { ResumePausedLeadsPayload } from "@/queue/jobs";
+import { resumePausedLeads } from "@/core/billing/resumePausedLeads";
 import { initSentry, flushSentry } from "@/lib/sentry";
 import { logger }               from "@/lib/logger";
 
@@ -397,6 +399,37 @@ async function main() {
       throw err;
     }
   });
+
+  // ── resume-paused-leads ───────────────────────────────────────────────────
+  await boss.work<ResumePausedLeadsPayload>(JOB_NAMES.RESUME_PAUSED_LEADS, async (job) => {
+    logger.info({ jobId: job.id, orgId: job.data.orgId }, "→ resume-paused-leads");
+    try {
+      await resumePausedLeads(job.data.orgId);
+    } catch (err) {
+      reportError(err, { job: "resume-paused-leads", jobId: job.id, orgId: job.data.orgId });
+      throw err;
+    }
+  });
+
+  // ── Graceful shutdown ─────────────────────────────────────────────────────
+  // A deploy sends SIGTERM. Killing a job mid-send left it active until expiry, and
+  // the retry then messaged the same lead twice, so let running jobs finish first.
+  // Render allows 30 seconds. A hard crash can still repeat a message; a repeated
+  // first message is the accepted cost, because skipping one could lose the lead.
+  let stopping = false;
+  const shutdown = (signal: string) => {
+    if (stopping) return;
+    stopping = true;
+    logger.info({ signal }, "Worker stopping — letting running jobs finish");
+    boss.once("stopped", () => process.exit(0));
+    setTimeout(() => process.exit(0), 28_000).unref();
+    boss.stop({ graceful: true, timeout: 25_000 }).catch((err) => {
+      reportError(err, { scope: "worker-shutdown" });
+      process.exit(1);
+    });
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT",  () => shutdown("SIGINT"));
 
   logger.info({}, "Workers registered — listening for jobs");
 }

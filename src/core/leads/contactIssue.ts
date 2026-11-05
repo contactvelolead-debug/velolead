@@ -17,7 +17,7 @@ const ISSUE_EVENT_TYPES = ["FAILED", "OUTREACH_PAUSED_BILLING", "FAIR_USE_CAP_RE
 
 /** A later send or customer reply proves these are over, so the badge must clear. */
 const RESOLVING_EVENT_TYPES = ["RESPONSE_SENT", "REPLY_RECEIVED"] as const;
-const RESOLVABLE_REASONS = new Set(["send_failed", "delivery_failed", "non_text_message"]);
+const RESOLVABLE_REASONS = new Set(["send_failed", "delivery_failed", "non_text_message", "enqueue_failed"]);
 
 /**
  * Severity of a contact issue. Deliberately NOT `BadgeVariant` — core/ stays
@@ -70,6 +70,12 @@ const FAILED_REASONS: Record<string, ContactIssue> = {
     action:  "If they are a customer, open the conversation and reply — we'll take it from there.",
     variant: "suspect",
   },
+  enqueue_failed: {
+    label:   "⚠ Not contacted",
+    detail:  "This lead was saved, but a brief system problem stopped its first message from being queued.",
+    action:  "Call this lead now. Their details are safe.",
+    variant: "blocked",
+  },
   send_failed: {
     label:   "⚠ Message not sent",
     detail:  "Our first WhatsApp message to this lead failed to send. We retry for about 15 minutes, then stop.",
@@ -106,14 +112,14 @@ const GENERIC_FAILED: ContactIssue = {
 const BILLING_PAUSED: ContactIssue = {
   label:   "⏸ Outreach paused",
   detail:  "Your subscription is not active, so automated messages are paused. The lead was still captured.",
-  action:  "Reactivate your plan on the Billing page to resume auto-responses.",
+  action:  "Reactivate your plan on the Billing page. Leads from the last 7 days are then contacted automatically; call older ones yourself.",
   variant: "blocked",
 };
 
 const CAP_REACHED: ContactIssue = {
   label:   "⏸ Monthly cap",
   detail:  "You have passed your plan's monthly lead allowance, so auto-responses are paused.",
-  action:  "Upgrade your plan on the Billing page, or contact this lead manually.",
+  action:  "Upgrade your plan on the Billing page, and leads from the last 7 days are contacted automatically. Call older ones yourself.",
   variant: "suspect",
 };
 
@@ -136,12 +142,16 @@ export function pickContactIssues(
 ): Map<string, ContactIssue> {
   const out = new Map<string, ContactIssue>();
   const resolved = new Set<string>();
+  const sent = new Set<string>();
   for (const ev of events) {
     if ((RESOLVING_EVENT_TYPES as readonly string[]).includes(ev.type)) {
       resolved.add(ev.leadId);
+      if (ev.type === "RESPONSE_SENT") sent.add(ev.leadId);
       continue;
     }
     if (out.has(ev.leadId)) continue;
+    // A pause is only over once we have actually messaged them. A reply does not end it.
+    if (ev.type !== "FAILED" && sent.has(ev.leadId)) continue;
     const reason = (ev.meta as { reason?: unknown } | null)?.reason;
     if (resolved.has(ev.leadId) && typeof reason === "string" && RESOLVABLE_REASONS.has(reason)) continue;
     out.set(ev.leadId, toIssue(ev.type, ev.meta));

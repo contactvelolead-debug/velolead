@@ -13,6 +13,7 @@ import { isAgencyPlan } from "@/billing/plans";
 import { completePlanSwitch } from "@/core/billing/planCheckout";
 import { getRazorpay } from "@/lib/razorpay";
 import { reportError } from "@/lib/reportError";
+import { requestResumePausedLeads } from "@/core/billing/resumePausedLeads";
 import type { SubscriptionStatus } from "@prisma/client";
 
 // ── Razorpay webhook payload types (subset we use) ────────────────────────────
@@ -221,6 +222,12 @@ export async function handleSubscriptionEvent(
         "billing: org promoted to AGENCY on agency-plan activation",
       );
     }
+  }
+
+  // Leads captured while this org could not spend were kept, and nothing else would
+  // ever message them. Never fails the event: the customer's activation stands.
+  if (newStatus === "ACTIVE") {
+    await requestResumePausedLeads(subscription.orgId);
   }
 
   logger.info(

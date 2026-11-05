@@ -33,7 +33,7 @@ export interface EnsureQueuedDeps {
   /** Enqueue a job. Mirrors boss.send(name, data, options). */
   send:  (name: string, data: unknown, opts: unknown) => Promise<string | null>;
   /** Resolves once the queue is ready to accept sends (boss.start()). */
-  ready: Promise<void>;
+  ready: PromiseLike<void>;
 }
 
 export async function ensureQueued(
@@ -57,9 +57,12 @@ export async function ensureQueued(
       data: { orgId, leadId, type: "JOB_QUEUED", meta: { job: "handle-new-lead", recovered: true } },
     });
   } catch (err) {
-    // Still visible as INGESTED-with-no-JOB_QUEUED, and the next delivery of the
-    // same lead will try again. Never throw: a failed recovery must not turn a
-    // duplicate into a 500 and stop the caller acknowledging the webhook.
+    // Rethrown so the caller answers 500 and the provider redelivers. Swallowing it
+    // answered 200, so the provider never retried and the lead was never messaged.
     logger.error({ leadId, err: String(err) }, "ingestLead: could not recover a missing job");
+    await deps.events.create({
+      data: { orgId, leadId, type: "FAILED", meta: { reason: "enqueue_failed", error: String(err).slice(0, 500) } },
+    }).catch(() => undefined); // the throw below is what matters
+    throw err;
   }
 }

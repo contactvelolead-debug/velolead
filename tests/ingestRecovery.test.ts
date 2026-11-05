@@ -11,6 +11,8 @@
  * assert against that, so it could not fail however ensureQueued behaved. It now
  * drives the REAL ensureQueued with injected fakes — no database, no queue.
  */
+import { retryableStart } from "@/queue/retryableStart";
+import { extractEnquiry, mergeEnquiry } from "@/core/leads/rankLeads";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ensureQueued, type EnsureQueuedDeps } from "@/core/leads/ensureQueued";
@@ -91,13 +93,63 @@ test("it looks for JOB_QUEUED specifically, scoped to this lead", async () => {
   );
 });
 
-test("a failed re-enqueue never throws — a duplicate must not become a 500", async () => {
+test("a failed re-enqueue throws so the provider retries, and shows on the lead", async () => {
   const h = harness([{ type: "INGESTED" }], async () => {
     throw new Error("pg-boss is restarting");
   });
-  await assert.doesNotReject(
+  await assert.rejects(
     () => ensureQueued("lead_1", "org_1", h.deps),
-    "throwing here would stop the caller acknowledging the webhook",
+    "answering 200 here means the provider never redelivers and the lead is never messaged",
   );
-  assert.equal(h.created.length, 0, "no JOB_QUEUED event when the send failed");
+  assert.equal(h.created.length, 1);
+  assert.equal(h.created[0].type, "FAILED", "no JOB_QUEUED event when the send failed");
+  assert.equal((h.created[0].meta as { reason: string }).reason, "enqueue_failed");
+});
+
+// ── A queue that failed to start recovers without a restart ────────────────
+
+test("a failed start is tried again by the next caller, and then stays started", async () => {
+  let calls = 0;
+  let down = true;
+  const ready = retryableStart(async () => {
+    calls += 1;
+    if (down) throw new Error("ECONNREFUSED");
+  });
+  await assert.rejects(async () => { await ready; }, "callers fail fast during an outage");
+
+  down = false;
+  await ready;
+  const afterRecovery = calls;
+  await ready;
+  assert.equal(calls, afterRecovery, "once started, it is free");
+});
+
+test("callers during a start share it", async () => {
+  let calls = 0;
+  const ready = retryableStart(async () => { calls += 1; });
+  await Promise.all([Promise.resolve(ready), Promise.resolve(ready)]);
+  assert.equal(calls, 1);
+});
+
+// ── A second enquiry from the same phone keeps its words ───────────────────
+
+test("a later enquiry is added to what the owner already sees", () => {
+  const merged = mergeEnquiry({ message: "2BHK chahiye", channel: "web" }, "3BHK bhi dikhao");
+  assert.equal(extractEnquiry(merged), "2BHK chahiye\n\nLater enquiry: 3BHK bhi dikhao");
+  assert.equal(merged?.channel, "web", "the rest of the payload is kept");
+});
+
+test("a lead with no earlier text simply gets this one", () => {
+  assert.equal(extractEnquiry(mergeEnquiry({}, "rate?")), "rate?");
+  assert.equal(extractEnquiry(mergeEnquiry(null, "rate?")), "rate?");
+});
+
+test("the same text delivered again is not stacked up", () => {
+  assert.equal(mergeEnquiry({ message: "rate?" }, "rate?"), null);
+  assert.equal(mergeEnquiry({ message: "rate?" }, "   "), null);
+});
+
+test("a stream of enquiries cannot grow without limit", () => {
+  const merged = mergeEnquiry({ message: "a".repeat(5000) }, "b");
+  assert.equal(String(merged?.message).length, 4000);
 });

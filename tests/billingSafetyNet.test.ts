@@ -2,6 +2,9 @@
  * The nightly half of the paid-but-inactive safety net, and the health flag that
  * makes a missing webhook secret visible.
  */
+import { resumePausedLeads, RESUME_WINDOW_DAYS } from "../src/core/billing/resumePausedLeads";
+import { pickContactIssues } from "../src/core/leads/contactIssue";
+import { readFileSync as readSource } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -82,4 +85,43 @@ test("[wiring] /api/health reports the flag through billingHealth, never the raw
   // The secret is referenced exactly once — as billingHealth's argument.
   assert.equal(s.split("RAZORPAY_WEBHOOK_SECRET").length - 1, 1);
   assert.match(s, /NextResponse\.json\(\{ status: "ok", db: "ok", worker, billing \}\)/);
+});
+
+// ── Paid again: the leads kept during the pause get their first message ────
+
+test("paused leads across the whole agency are queued, and only recent ones", async () => {
+  const queued: string[] = [];
+  let asked: { orgIds: string[]; since: Date } | null = null;
+  const now = new Date("2026-11-05T00:00:00Z");
+  const n = await resumePausedLeads("agency", {
+    scopeOrgIds: async () => ["agency", "client"],
+    findPausedLeadIds: async (orgIds, since) => { asked = { orgIds, since }; return ["l1", "l2"]; },
+    enqueue: async (id) => { queued.push(id); },
+    now: () => now,
+  });
+  assert.equal(n, 2);
+  assert.deepEqual(queued, ["l1", "l2"]);
+  assert.deepEqual(asked!.orgIds, ["agency", "client"]);
+  assert.equal(now.getTime() - asked!.since.getTime(), RESUME_WINDOW_DAYS * 86_400_000);
+});
+
+test("[source] only leads never messaged are picked, and the send is safe to repeat", () => {
+  const s = readSource("src/core/billing/resumePausedLeads.ts", "utf8");
+  assert.match(s, /firstResponseAt: null/);
+  assert.match(s, /OUTREACH_PAUSED_BILLING/);
+  assert.match(s, /FAIR_USE_CAP_REACHED/);
+  assert.match(s, /singletonKey/);
+});
+
+test("[source] activation asks for the resume, and cannot be failed by it", () => {
+  const h = readSource("src/core/billing/handleSubscriptionEvent.ts", "utf8");
+  assert.match(h, /newStatus === "ACTIVE"\) \{\s+await requestResumePausedLeads/);
+  const s = readSource("src/core/billing/resumePausedLeads.ts", "utf8");
+  assert.match(s, /catch \(err\) \{\s+reportError/);
+});
+
+test("the paused badge clears once the lead is messaged, but not on a reply", () => {
+  const paused = { leadId: "l", type: "OUTREACH_PAUSED_BILLING", meta: {} };
+  assert.equal(pickContactIssues([{ leadId: "l", type: "RESPONSE_SENT", meta: {} }, paused]).has("l"), false);
+  assert.equal(pickContactIssues([{ leadId: "l", type: "REPLY_RECEIVED", meta: {} }, paused]).has("l"), true);
 });

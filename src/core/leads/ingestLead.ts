@@ -5,6 +5,7 @@ import { JOB_NAMES } from "@/queue/jobs";
 import type { NormalizedLead } from "@/sources/LeadSource";
 import { logger } from "@/lib/logger";
 import { ensureQueued, type EnsureQueuedDeps } from "@/core/leads/ensureQueued";
+import { extractEnquiry, mergeEnquiry } from "@/core/leads/rankLeads";
 
 export interface IngestResult {
   leadId: string;
@@ -69,10 +70,19 @@ export async function ingestLead(lead: NormalizedLead): Promise<IngestResult> {
     const recent = await db.lead.findFirst({
       where:   { orgId: lead.orgId, phone: lead.phone, createdAt: { gte: since } },
       orderBy: { createdAt: "desc" },
-      select:  { id: true },
+      select:  { id: true, rawPayload: true },
     });
     if (recent) {
       logger.info({ leadId: recent.id, phone: lead.phone }, "Duplicate phone within 24h — merging (no new thread)");
+      // Keep what they asked this time. A WhatsApp message is stored by saveReply instead.
+      const later  = lead.originatedInbound ? null : extractEnquiry(lead.rawPayload);
+      const merged = later ? mergeEnquiry(recent.rawPayload, later) : null;
+      if (merged) {
+        await db.lead.update({
+          where: { id: recent.id },
+          data:  { rawPayload: merged as Prisma.InputJsonValue },
+        });
+      }
       await ensureQueued(recent.id, lead.orgId, ensureQueuedDeps());
       return { leadId: recent.id, duplicate: true };
     }
@@ -138,19 +148,28 @@ export async function ingestLead(lead: NormalizedLead): Promise<IngestResult> {
   // ── 3. Enqueue the job ────────────────────────────────────────────────────
   // bossReady resolves after boss.start() completes (pg-boss tables exist).
   // After the first request this await is free — the promise is already settled.
-  await bossReady;
-  await boss.send(JOB_NAMES.HANDLE_NEW_LEAD, {
-    leadId,
-    // Carried through so handleNewLead knows the lead's WhatsApp session is already
-    // open and must not be sent a first-contact template.
-    ...(lead.originatedInbound ? { originatedInbound: true } : {}),
-    // Screened as not-a-customer: keep the lead, send nothing.
-    ...(lead.screenedOut ? { screenedOut: true } : {}),
-  }, {
-    retryLimit:   5,    // up to 5 retries after the initial attempt
-    retryDelay:   30,   // base delay in seconds
-    retryBackoff: true, // exponential: 30 → 60 → 120 → 240 → 480 s
-  });
+  try {
+    await bossReady;
+    await boss.send(JOB_NAMES.HANDLE_NEW_LEAD, {
+      leadId,
+      // Carried through so handleNewLead knows the lead's WhatsApp session is already
+      // open and must not be sent a first-contact template.
+      ...(lead.originatedInbound ? { originatedInbound: true } : {}),
+      // Screened as not-a-customer: keep the lead, send nothing.
+      ...(lead.screenedOut ? { screenedOut: true } : {}),
+    }, {
+      retryLimit:   5,    // up to 5 retries after the initial attempt
+      retryDelay:   30,   // base delay in seconds
+      retryBackoff: true, // exponential: 30 → 60 → 120 → 240 → 480 s
+    });
+  } catch (err) {
+    // A provider redelivers and ensureQueued recovers it, but a website visitor who
+    // leaves does not. Either way the saved lead must say it has no job behind it.
+    await db.event.create({
+      data: { orgId: lead.orgId, leadId, type: "FAILED", meta: { reason: "enqueue_failed", error: String(err).slice(0, 500) } },
+    }).catch(() => undefined); // the throw below is what matters
+    throw err;
+  }
 
   // ── 4. Record that the job was queued ─────────────────────────────────────
   // If we reach here but this write fails, the lead is stuck at INGESTED — visible.

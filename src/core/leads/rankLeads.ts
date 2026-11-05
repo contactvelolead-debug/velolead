@@ -50,6 +50,23 @@ export function rankLeads<T extends RankableLead>(
   return { top: sorted.slice(0, topN), rest: sorted.slice(topN) };
 }
 
+const MAX_ENQUIRY_CHARS = 4000;
+
+/**
+ * A second enquiry from the same phone is merged into the existing lead, and its
+ * words used to be discarded with it. Appending to `message` puts them everywhere
+ * the enquiry already shows. Returns null when there is nothing new to store.
+ */
+export function mergeEnquiry(rawPayload: unknown, later: string): Record<string, unknown> | null {
+  const text = later.trim();
+  if (!text) return null;
+  const existing = extractEnquiry(rawPayload);
+  if (existing?.includes(text)) return null; // the same text delivered again
+  const base = typeof rawPayload === "object" && rawPayload ? (rawPayload as Record<string, unknown>) : {};
+  const message = existing ? `${existing}\n\nLater enquiry: ${text}` : text;
+  return { ...base, message: message.slice(0, MAX_ENQUIRY_CHARS) };
+}
+
 /** Extract a plain-text enquiry summary from the raw webhook payload. */
 export function extractEnquiry(rawPayload: unknown): string | null {
   if (typeof rawPayload !== "object" || !rawPayload) return null;

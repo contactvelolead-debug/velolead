@@ -23,6 +23,7 @@ export const JOB_NAMES = {
   // Human takeover (src/core/leads/humanTakeover.ts):
   TAKEOVER_NOTICE:    "takeover-notice",     // tell the owner on WhatsApp the AI paused, and how to resume
   HAND_BACK_CHECK:    "hand-back-check",     // safety net: customer waited N min unanswered → AI resumes
+  RESUME_PAUSED_LEADS: "resume-paused-leads", // plan active again → contact leads kept during the pause
 } as const;
 
 export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES];
@@ -44,6 +45,7 @@ export interface NudgeOwnerPayload       { leadId:    string; attempt: number }
 export interface SendFollowUpPayload     { followUpStepId: string }
 export interface TakeoverNoticePayload   { leadId:    string }
 export interface HandBackCheckPayload    { leadId:    string }
+export interface ResumePausedLeadsPayload { orgId:    string }
 
 /** One appointment reminder. `kind` also picks which at-most-once column guards it. */
 export interface SendAppointmentReminderPayload {
