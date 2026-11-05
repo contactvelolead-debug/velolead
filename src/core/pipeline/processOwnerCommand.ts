@@ -21,6 +21,10 @@
  * "won", "not interested", "spoke to him"; a sentence is a message meant for the
  * customer. Without that rule "wo bhai kal aa jao" was read as "won".
  *
+ * ACKNOWLEDGEMENT — "ok", "thanks", "👍", "?" and the like are said to Velolead, not
+ * to the customer. Nothing is sent, the AI keeps going, and the owner is told how to
+ * send it if they did mean it: "send: ok".
+ *
  * RELAY COMMAND — anything else is forwarded to the lead:
  *
  *   "Can you come to the site on Sunday at 11am?"
@@ -55,7 +59,19 @@ type ParsedCommand =
   | { kind: "RELAY";   message: string }
   | { kind: "SNOOZE" }
   | { kind: "CANCEL" }
-  | { kind: "RESUME_AI" };
+  | { kind: "RESUME_AI" }
+  | { kind: "ACK" };
+
+// Only words that answer US. A relayed "ok" reached the customer looking like a reply
+// and paused the AI on them too. "yes", "no" and "haan" stay relays: those can be real
+// answers to a customer's question.
+const OWNER_ACK_RE =
+  /^(ok(ay|ey)?|k+|thanks?( you)?|thx|tnx|ty|shukriya|dhanya?vaa?d|hi+|hello|hey|hm+|ac+h+a+|th?ee?k( hai)?|noted|got it|done)$/;
+// Nothing but punctuation or emoji, such as "?" or "👍🏽".
+// Built from a string because this tsconfig's target rejects the literal u flag.
+const ONLY_SYMBOLS_RE = new RegExp("^[\\p{P}\\p{S}\\p{Extended_Pictographic}\\p{Emoji_Modifier}\\u200d\\ufe0f\\s]*$", "u");
+// The way to send one of those words on purpose.
+const EXPLICIT_SEND_RE = /^send\s*:\s*([\s\S]+)$/i;
 
 /**
  * A status reply is short: "won", "lost", "called", "not interested",
@@ -70,6 +86,9 @@ function isTerse(text: string): boolean {
 /** Exported for tests — the grammar is a safety surface, not an implementation detail. */
 export function parseCommand(raw: string): ParsedCommand {
   const t = raw.trim().toLowerCase();
+
+  const explicit = raw.trim().match(EXPLICIT_SEND_RE);
+  if (explicit) return { kind: "RELAY", message: explicit[1].trim() };
 
   // Checked FIRST: "cancel" must never fall through to RELAY, which would forward
   // the word "cancel" to the customer as if the owner had typed them a message.
@@ -113,6 +132,9 @@ export function parseCommand(raw: string): ParsedCommand {
 
   if (isTerse(t) && /^(skip|snooze|later|not now|remind)\b/.test(t))
     return { kind: "SNOOZE" };
+
+  if (ONLY_SYMBOLS_RE.test(t) || OWNER_ACK_RE.test(t.replace(/[.!\s]+$/, "")))
+    return { kind: "ACK" };
 
   return { kind: "RELAY", message: raw.trim() };
 }
@@ -283,6 +305,9 @@ export async function processOwnerCommand({
   // idea why nothing happened — or worse, it was applied to whichever lead happened
   // to be alerted most recently. Now we say exactly what to do instead.
   if (!leadId) {
+    // "ok" with no lead in sight is just the owner being polite. Don't lecture them.
+    if (parseCommand(command).kind === "ACK") return;
+
     const guidance = candidates?.length
       ? `Which lead did you mean?\n${candidates
           .map((c, i) => `${i + 1}. ${c.name ?? "Unknown"}`)
@@ -337,6 +362,11 @@ export async function processOwnerCommand({
       });
       const emoji = parsed.status === "CONVERTED" ? "🎉" : parsed.status === "DISQUALIFIED" ? "🗑" : "✓";
       ack = `${emoji} ${leadLabel} marked as ${parsed.status}.`;
+      break;
+    }
+
+    case "ACK": {
+      ack = `Noted. This was not sent to ${leadLabel}, and the AI is still handling them. To send it to them, reply: send: ${command.trim()}`;
       break;
     }
 

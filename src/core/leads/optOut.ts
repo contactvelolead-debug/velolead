@@ -32,7 +32,20 @@ import { phoneVariants } from "@/core/leads/findLead";
 // English + common Hinglish. An optional "please/pls/plz/kripya" is allowed in
 // front, because that is how most people actually phrase it.
 const STOP_PREFIX_RE =
-  /^\s*(?:(?:please|pls|plz|kripya)\s+)?(?:stop|unsubscribe|unsub|opt[\s-]?out|remove\s+me|do(?:n'?t|\s+not)\s+(?:message|msg|contact|call|send|text|whatsapp|disturb|ping)|band\s?(?:karo|kro|kar\s?do)|mat\s?(?:bhejo|bhejna|bhejiye|karo|kro))\b/i;
+  /^\s*(?:(?:please|pls|plz|kripya)\s+)?(?:stop(?!\s+(?:by|at|over|in)\b)|unsubscribe|unsub|opt[\s-]?out|remove\s+me|do(?:n'?t|\s+not)\s+(?:message|msg|contact|call|send|text|whatsapp|disturb|ping)|band\s?(?:karo|kro|kar\s?do)|mat\s?(?:bhejo|bhejna|bhejiye|karo|kro))\b/i;
+
+// "message mat karo" says the thing first and the verb last, so the prefix list above
+// missed it. "call" is left out on purpose: on a WhatsApp product, "call mat karo,
+// yahin batao" is a buyer choosing this channel, and suppressing them loses the lead.
+//
+// "na" and "nahi" need the word "message" (or similar) in front. Alone, "nahi karna
+// abhi" is a buyer saying not yet, and an opt-out is permanent.
+const STOP_HINGLISH_RE =
+  /^\s*(?:(?:please|pls|plz|kripya|ab|mujhe|muje|hume|humein|hamein|aage\s+se)\s+)*(?:(?:koi\s+)?(?:messages?|msgs?|sms|whatsapp|contact|disturb|pareshan|tang)\s+(?:mat|band|na|nahi)\s?(?:bhejo|bhejna|bhejiye|karo|kro|kariye|kijiye|karna|kar\s?do)|(?:mat|band)\s?(?:bhejo|bhejna|bhejiye|karo|kro|kar\s?do))\b/i;
+
+// The same requests in Devanagari. \b does not work on these letters, so none is used.
+const STOP_DEVANAGARI_RE =
+  /^\s*(?:(?:कृपया|अब|मुझे|हमें)\s+)*(?:(?:कोई\s+)?(?:मैसेज|मेसेज|संदेश|व्हाट्सएप)\s+(?:मत|बंद|ना|नहीं)\s*(?:भेजो|भेजें|भेजिए|भेजना|करो|करें|कीजिए|करना|कर\s*दो)|(?:मत|बंद)\s*(?:भेजो|भेजें|भेजिए|करो|करें|कीजिए|कर\s*दो))/;
 
 // "cancel" and "block" are NOT prefixes. In this product's own conversations
 // "cancel my appointment" is a booking action and "block 5 mein flat hai" is a
@@ -44,7 +57,7 @@ const STOP_EXACT_RE = /^\s*(?:cancel|block(?:\s+(?:me|us))?)\s*[.!]*\s*$/i;
 /** True when the lead's message is a request to stop being contacted. */
 export function isStopMessage(text: string): boolean {
   const t = text.trim();
-  return STOP_PREFIX_RE.test(t) || STOP_EXACT_RE.test(t);
+  return STOP_PREFIX_RE.test(t) || STOP_EXACT_RE.test(t) || STOP_HINGLISH_RE.test(t) || STOP_DEVANAGARI_RE.test(t);
 }
 
 /** True when this org has suppressed this phone (the lead asked to stop). */

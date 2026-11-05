@@ -97,6 +97,45 @@ test("B4: STOP is recognised in English and Hinglish", () => {
   }
 });
 
+test("a STOP said the Hinglish or Hindi way round is honoured", () => {
+  for (const t of ["message mat karo", "Message mat karo", "please message mat bhejo", "mujhe message mat karo",
+                   "messages band karo", "msg mat bhejo", "koi message mat bhejo", "whatsapp mat karo",
+                   "disturb mat karo", "pareshan mat karo", "message nahi karna", "ab mat bhejo",
+                   "मैसेज मत करो", "कृपया मैसेज मत भेजो", "मत भेजो", "बंद करो"]) {
+    assert.equal(isStopMessage(t), true, `"${t}" must opt the lead out`);
+  }
+});
+
+test("a buyer who is only saying 'not now', or picking a channel, is never opted out", () => {
+  // An opt-out is permanent and silent, so each of these would lose a live lead.
+  for (const t of ["stop by tomorrow at office?", "stop at my office tomorrow", "nahi karna abhi",
+                   "abhi nahi karna hai", "call mat karo, yahin batao", "nahi", "message karo mujhe",
+                   "contact karna hai", "मुझे फ्लैट चाहिए", "अभी नहीं करना"]) {
+    assert.equal(isStopMessage(t), false, `"${t}" is not an opt-out`);
+  }
+});
+
+test("the owner's 'ok' is said to Velolead, and never reaches the customer", () => {
+  for (const t of ["ok", "OK", "okay", "k", "kk", "ok.", "ok!", "thanks", "thank you", "thx", "hi", "hello",
+                   "hmm", "acha", "accha", "theek", "theek hai", "thik hai", "noted", "got it", "done",
+                   "?", "...", "👍", "👍🏽", "🙏", "❤️"]) {
+    assert.equal(parseCommand(t).kind, "ACK", `"${t}" must not be relayed`);
+  }
+});
+
+test("a real short answer to a customer still goes through", () => {
+  for (const t of ["yes", "no", "haan", "nahi", "Sunday 11am", "ok kal aa jao", "thanks for your time",
+                   "hi Rahul, kal free ho?", "5000", "🙏 kal milte hain"]) {
+    assert.deepEqual(parseCommand(t), { kind: "RELAY", message: t }, `"${t}" must be relayed`);
+  }
+});
+
+test("the owner can send one of those words on purpose", () => {
+  assert.deepEqual(parseCommand("send: ok"), { kind: "RELAY", message: "ok" });
+  assert.deepEqual(parseCommand("Send: 👍"), { kind: "RELAY", message: "👍" });
+  assert.deepEqual(parseCommand("send: won"), { kind: "RELAY", message: "won" });
+});
+
 test("B4: 'cancel' and 'block' opt out only as the WHOLE message", () => {
   // Bare, they are the standard opt-out words and must still work.
   for (const t of ["cancel", "CANCEL", "block", "block me", "block us", "cancel."]) {
