@@ -66,7 +66,7 @@ type ParsedCommand =
 // and paused the AI on them too. "yes", "no" and "haan" stay relays: those can be real
 // answers to a customer's question.
 const OWNER_ACK_RE =
-  /^(ok(ay|ey)?|k+|thanks?( you)?|thx|tnx|ty|shukriya|dhanya?vaa?d|hi+|hello|hey|hm+|ac+h+a+|th?ee?k( hai)?|noted|got it|done)$/;
+  /^(ok(ay|ey)?|k+|thanks?( you)?|thx|tnx|ty|shukriya|dhanya?vaa?d|hi+|hello|hey|hm+|ac+h+a+|th?(ee|i)k( hai)?|noted|got it|done)$/;
 // Nothing but punctuation or emoji, such as "?" or "👍🏽".
 // Built from a string because this tsconfig's target rejects the literal u flag.
 const ONLY_SYMBOLS_RE = new RegExp("^[\\p{P}\\p{S}\\p{Extended_Pictographic}\\p{Emoji_Modifier}\\u200d\\ufe0f\\s]*$", "u");
