@@ -21,7 +21,7 @@ import { resolveBillingState } from "@/core/billing/billingScope";
 import { bookingIntentEnabled, resolveBookingConfig } from "@/core/org/bookingConfig";
 import { resolveOwnerWhatsappNumber, ownerNumberIsBusinessNumber } from "@/core/org/ownerNotify";
 import { ownerWhatsappEnvDefault } from "@/core/org/ownerEnvFallback";
-import { TEMPLATE_STATUS_SELF_MANAGED, TEMPLATE_STATUS_PROVISION_FAILED } from "@/messaging/whatsapp/waCreds";
+import { isManagedMetaConfig, TEMPLATE_STATUS_SELF_MANAGED, TEMPLATE_STATUS_PROVISION_FAILED } from "@/messaging/whatsapp/waCreds";
 
 export type SetupSeverity = "critical" | "warning";
 
@@ -106,7 +106,7 @@ export async function getOrgSetupStatus(orgId: string): Promise<OrgSetupStatus> 
   return { notice, trial };
 }
 
-function resolveSetupNotice(
+export function resolveSetupNotice(
   orgConfig: unknown,
   wa: { provider: string; providerConfig: unknown; status: string; connectedAt?: Date | null; displayPhoneNumber?: string | null } | null,
   everReceivedReply = true,
@@ -182,6 +182,39 @@ function resolveSetupNotice(
           ? "Meta rejected your message templates, so new leads can't receive a first message. Resubmit them to start responding again."
           : "Meta is still reviewing your message templates. New leads are saved and will be messaged automatically as soon as approval lands — usually within a few hours.",
         ctaLabel: rejected ? "Fix templates" : "Check approval status",
+        ctaHref:  "/settings/channels",
+      };
+    }
+  }
+
+  // 2c. A Meta org whose templates Velolead created. Manually connected Meta orgs
+  //     fail this check and hear nothing, because we do not track their templates.
+  if (wa.provider === "meta_cloud" && isManagedMetaConfig(wa.providerConfig)) {
+    const status = readConfig(wa.providerConfig).templateStatus;
+    if (status === TEMPLATE_STATUS_PROVISION_FAILED) {
+      return {
+        severity: "critical",
+        title:    "We couldn't create your message templates",
+        body:     "Your leads are saved, but leads from a form or ad can't be sent a first message until these exist. We keep retrying automatically. If this stays for more than an hour, contact Velolead support.",
+        ctaLabel: "Open WhatsApp settings",
+        ctaHref:  "/settings/channels",
+      };
+    }
+    if (status === "rejected") {
+      return {
+        severity: "critical",
+        title:    "Meta has blocked one of your message templates",
+        body:     "A template was rejected or paused by Meta, so leads from a form or ad can't be sent a first message. Your leads are saved. Please contact Velolead support so we can fix it.",
+        ctaLabel: "Open WhatsApp settings",
+        ctaHref:  "/settings/channels",
+      };
+    }
+    if (status !== "approved") {
+      return {
+        severity: "warning",
+        title:    "Your WhatsApp templates are awaiting approval",
+        body:     "Meta is reviewing your message templates, which can take up to 24 hours. New leads are saved and will be messaged automatically as soon as approval lands.",
+        ctaLabel: "Open WhatsApp settings",
         ctaHref:  "/settings/channels",
       };
     }

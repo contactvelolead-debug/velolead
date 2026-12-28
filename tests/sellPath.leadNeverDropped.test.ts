@@ -21,6 +21,7 @@ import { normalizeGoogleLead, googleLeadSchema } from "@/sources/google/googleAd
 import { normalizeImLead } from "@/sources/indiamart/indiaMartSource";
 import { normalizeEmailLead } from "@/sources/email/emailLeadSource";
 import { normalizeWhatsAppInboundLead } from "@/sources/whatsapp/whatsappInboundSource";
+import { maxTemplateWaitAttempts } from "../src/messaging/whatsapp/waCreds";
 
 const src = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
 
@@ -116,15 +117,17 @@ test("B1 [ordering]: a P2002 race resolves to the existing lead rather than thro
 test("B1: a templates-pending lead is retried on a delay and gives up at a bounded ceiling", () => {
   const s = src("../src/core/pipeline/handleNewLead.ts");
 
-  const max = /MAX_TEMPLATE_WAIT_ATTEMPTS\s*=\s*(\d+)/.exec(s);
   const delay = /TEMPLATE_WAIT_DELAY_MS\s*=\s*([\s\S]*?);/.exec(s);
-  assert.ok(max, "there must be an explicit attempt ceiling");
-  assert.ok(Number(max![1]) > 0 && Number(max![1]) < 1000, `ceiling is finite: ${max![1]}`);
+  const managedMeta = { provider: "meta_cloud", providerConfig: { managedTemplates: true }, phoneNumberId: "p", accessToken: "t" };
+  for (const creds of [null, { provider: "gupshup", phoneNumberId: "p", accessToken: "t" }, managedMeta]) {
+    const max = maxTemplateWaitAttempts(creds);
+    assert.ok(max > 0 && max < 1000, `ceiling is finite: ${max}`);
+  }
   assert.ok(delay, "retries must be delayed, not immediate");
 
   // The lead is KEPT and made visible when the budget runs out — not deleted,
   // not silently abandoned.
-  assert.match(s, /attempt > MAX_TEMPLATE_WAIT_ATTEMPTS/, "the ceiling is actually compared");
+  assert.match(s, /attempt > maxTemplateWaitAttempts\(waCreds\)/, "the ceiling is actually compared");
   assert.match(s, /reason: "templates_not_approved"/, "giving up writes a FAILED event on the lead");
 });
 

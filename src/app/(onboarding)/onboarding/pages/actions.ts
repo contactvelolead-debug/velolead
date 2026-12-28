@@ -15,8 +15,7 @@ import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { fetchWithTimeout } from "@/lib/fetchWithTimeout";
 import type { FbPage } from "@/app/api/auth/facebook/callback/route";
-
-const GRAPH_VERSION = "v19.0";
+import { GRAPH_VERSION } from "@/lib/metaGraphVersion";
 
 interface SessionData {
   pages:     FbPage[];

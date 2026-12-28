@@ -174,3 +174,14 @@ services:
 #        fromService: { type: web, name: velolead-web, envVarKey: SALESPERSON_ALERT_EMAIL }
 #      - key: SENTRY_DSN
 #        fromService: { type: web, name: velolead-web, envVarKey: SENTRY_DSN }
+#      # The nightly reconcile-billing job and the payment safety net ask Razorpay
+#      # directly — without these two the worker's billing checks fail every night.
+#      - key: RAZORPAY_KEY_ID
+#        fromService: { type: web, name: velolead-web, envVarKey: RAZORPAY_KEY_ID }
+#      - key: RAZORPAY_KEY_SECRET
+#        fromService: { type: web, name: velolead-web, envVarKey: RAZORPAY_KEY_SECRET }
+#      # Meta app credentials — the worker calls the Graph API for Meta numbers.
+#      - key: META_APP_ID
+#        fromService: { type: web, name: velolead-web, envVarKey: META_APP_ID }
+#      - key: META_APP_SECRET
+#        fromService: { type: web, name: velolead-web, envVarKey: META_APP_SECRET }
