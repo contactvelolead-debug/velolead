@@ -12,8 +12,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 import { env } from "@/lib/env";
+import { GRAPH_VERSION } from "@/lib/metaGraphVersion";
 
-const GRAPH_VERSION = "v19.0";
 const isProd = process.env.NODE_ENV === "production";
 
 export async function GET(req: NextRequest) {

@@ -22,6 +22,7 @@ import { logger } from "@/lib/logger";
 import type { NormalizedLead } from "@/sources/LeadSource";
 import { normalizePhone } from "@/core/leads/normalizePhone";
 import { fetchWithTimeout } from "@/lib/fetchWithTimeout";
+import { GRAPH_VERSION } from "@/lib/metaGraphVersion";
 
 export class GraphTokenError extends Error {
   constructor(message: string) {
@@ -29,8 +30,6 @@ export class GraphTokenError extends Error {
     this.name = "GraphTokenError";
   }
 }
-
-const GRAPH_VERSION = "v19.0";
 
 /**
  * Is the single-org dev fallback allowed to run?

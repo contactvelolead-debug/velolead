@@ -18,8 +18,8 @@ import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { fetchWithTimeout } from "@/lib/fetchWithTimeout";
 import { redactSecrets } from "@/lib/redactSecrets";
+import { GRAPH_VERSION } from "@/lib/metaGraphVersion";
 
-const GRAPH_VERSION = "v19.0";
 const isProd = process.env.NODE_ENV === "production";
 
 export interface FbPage {

@@ -75,16 +75,42 @@ export function hasWhatsApp(creds?: WhatsAppSendCreds | null): boolean {
 }
 
 /**
+ * True for a Meta org whose templates Velolead created. This explicit marker is what
+ * separates it from a manually connected meta_cloud org, whose templates are its own
+ * and whose sends must never wait on a status we do not track.
+ */
+export function isManagedMetaConfig(providerConfig: unknown): boolean {
+  if (!providerConfig || typeof providerConfig !== "object" || Array.isArray(providerConfig)) return false;
+  return (providerConfig as Record<string, unknown>).managedTemplates === true;
+}
+
+/** Do we track template approval for these creds? Gupshup always, Meta only if managed. */
+function tracksTemplateStatus(creds?: WhatsAppSendCreds | null): boolean {
+  if (creds?.provider === "gupshup") return true;
+  return creds?.provider === "meta_cloud" && isManagedMetaConfig(creds.providerConfig);
+}
+
+/**
+ * How many 10-minute waits first contact gets before it stops re-queuing. Meta says
+ * review can take up to 24 hours, so a managed Meta org waits a little over that.
+ * Everyone else keeps the existing limit of about 3 hours.
+ */
+export function maxTemplateWaitAttempts(creds?: WhatsAppSendCreds | null): number {
+  return creds?.provider === "meta_cloud" && isManagedMetaConfig(creds.providerConfig) ? 150 : 18;
+}
+
+/**
  * True when this org's WhatsApp templates are NOT yet usable for a business-initiated
- * (template) send. Only ever true for a Gupshup org whose auto-provisioned templates
- * are still pending/rejected approval (providerConfig.templateStatus !== "approved").
+ * (template) send. True for a Gupshup org, or a Meta org Velolead provisioned, whose
+ * templates are still pending/rejected approval (providerConfig.templateStatus !== "approved").
  *
- * Conservative by design: meta_cloud orgs, and Gupshup orgs we never auto-provisioned
- * (no templateStatus), return FALSE — so this never blocks an org that manages its own
- * approved templates. Callers use it to log+skip first-contact and retry once approved.
+ * Conservative by design: manually connected meta_cloud orgs, and Gupshup orgs we never
+ * auto-provisioned (no templateStatus), return FALSE — so this never blocks an org that
+ * manages its own approved templates. Callers use it to log+skip first-contact and retry
+ * once approved.
  */
 export function templatesPending(creds?: WhatsAppSendCreds | null): boolean {
-  if (creds?.provider !== "gupshup") return false;
+  if (!tracksTemplateStatus(creds)) return false;
   const cfg = creds?.providerConfig;
   if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return false;
   const status = (cfg as Record<string, unknown>).templateStatus;
@@ -118,12 +144,12 @@ export const TEMPLATE_STATUS_PROVISION_FAILED = "provision_failed";
  * Deliberately separate from templatesPending(): a pending booking template must
  * never block first contact, and an unapproved one must only make appointment
  * REMINDERS go quiet. Mirrors templatesPending's conservatism — an org we did not
- * auto-provision (meta_cloud, or manually-connected Gupshup) is assumed to own its
+ * auto-provision (manual meta_cloud, or manually-connected Gupshup) is assumed to own its
  * templates and returns true; if that assumption is wrong the send simply fails and
  * sendAppointmentReminder logs and skips, which is the same end state.
  */
 export function bookingTemplatesApproved(creds?: WhatsAppSendCreds | null): boolean {
-  if (creds?.provider !== "gupshup") return true;
+  if (!tracksTemplateStatus(creds)) return true;
   const cfg = creds?.providerConfig;
   if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return true;
   const status = (cfg as Record<string, unknown>).bookingTemplateStatus;

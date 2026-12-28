@@ -84,7 +84,11 @@ export const DEFAULT_TEMPLATES: readonly DefaultTemplate[] = [
   {
     key: "ownerAlert",
     elementName: "velolead_owner_alert",
-    content: "🔥 Naya lead: {{1}}\nPhone: {{2}}\n{{3}}\nView: {{4}}",
+    // Must not end on a variable, and needs enough words around its four variables:
+    // Meta refuses both (errors 2388299 and 2388293). Orgs already holding this
+    // template name keep their registered copy, because creation skips existing names.
+    content:
+      "🔥 Naya lead aaya hai: {{1}}\nPhone number: {{2}}\nLead ka message: {{3}}\nPoori details yahan dekhein: {{4}}\nJaldi call karke baat kar lijiye.",
     samples: ["Rahul Sharma", "919876543210", "Need 2BHK in Pune", "https://app.velolead.in/leads/abc123"],
   },
   // ── Booking (Phase 1) ──────────────────────────────────────────────────────

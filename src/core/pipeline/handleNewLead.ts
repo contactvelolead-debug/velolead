@@ -1,6 +1,6 @@
 import { db } from "@/db/prisma";
 import { resolveChannel } from "@/messaging";
-import { templatesPending } from "@/messaging/whatsapp/waCreds";
+import { maxTemplateWaitAttempts, templatesPending } from "@/messaging/whatsapp/waCreds";
 import { checkReachability } from "@/core/leads/checkReachability";
 import { getOrgWhatsAppCreds } from "@/core/org/whatsappCreds";
 import { isOptedOut } from "@/core/leads/optOut";
@@ -16,7 +16,6 @@ import { reportError } from "@/lib/reportError";
 // auto-provisioned templates are still pending, we DON'T crash or burn the lead —
 // we re-check on a delay until approval, then give up (visibly) after ~3h.
 const TEMPLATE_WAIT_DELAY_MS      = 10 * 60 * 1000; // 10 min between re-checks
-const MAX_TEMPLATE_WAIT_ATTEMPTS  = 18;             // ~3 hours, then stop re-queuing
 
 /**
  * pg-boss job handler for "handle-new-lead".
@@ -274,13 +273,13 @@ export async function handleNewLead({
       return; // permanent failure — do NOT retry
     }
 
-    // ── Templates-not-ready gate (Gupshup auto-provisioned) ───────────────────
+    // ── Templates-not-ready gate (Gupshup or Meta auto-provisioned) ───────────────────
     // If this org's WhatsApp templates are still awaiting approval, the first-contact
     // template send would be rejected. Don't crash the pipeline or drop the lead:
     // re-queue this job on a delay and try again, until approval flips it ready.
     if (templatesPending(waCreds)) {
       const attempt = (templateWaitAttempt ?? 0) + 1;
-      if (attempt > MAX_TEMPLATE_WAIT_ATTEMPTS) {
+      if (attempt > maxTemplateWaitAttempts(waCreds)) {
         await db.event.create({
           data: { orgId: lead.orgId, leadId, type: "FAILED", meta: { reason: "templates_not_approved", attempts: attempt } },
         });

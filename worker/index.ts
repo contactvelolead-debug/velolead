@@ -21,6 +21,7 @@ import type {
   SendAppointmentReminderPayload,
   TakeoverNoticePayload,
   HandBackCheckPayload,
+  SyncMetaTemplatesPayload,
 } from "@/queue/jobs";
 import { screenInbound }          from "@/core/pipeline/screenInbound";
 import { handleNewLead }        from "@/core/pipeline/handleNewLead";
@@ -38,6 +39,7 @@ import { sendAppointmentReminder } from "@/core/pipeline/sendAppointmentReminder
 import { sendDailyAgendaToAllOrgs } from "@/core/pipeline/sendDailyAgenda";
 import { pruneOldEvents, pruneRateLimits } from "@/core/maintenance/pruneEvents";
 import { runSubscriptionReconciliation } from "@/core/billing/reconcileSubscriptions";
+import { pollManagedMetaTemplates, syncMetaTemplates } from "@/core/org/metaTemplateSync";
 import { withCronLock, CRON_LOCK } from "@/queue/withCronLock";
 import { writeHeartbeat, HEARTBEAT_INTERVAL_MS } from "@/core/health/workerHeartbeat";
 import { reportError }          from "@/lib/reportError";
@@ -396,6 +398,35 @@ async function main() {
       logger.info({ jobId: job.id }, "✓ reconcile-billing complete");
     } catch (err) {
       reportError(err, { job: "reconcile-billing", jobId: job.id });
+      throw err;
+    }
+  });
+
+  // ── Meta templates ─────────────────────────────────────────────────────────
+  // Creates the templates on an org's account and records approval. The poll is
+  // the fallback for a status webhook that never arrives, and it also retries a
+  // template whose creation failed.
+  await boss.work<SyncMetaTemplatesPayload>(JOB_NAMES.SYNC_META_TEMPLATES, async (job) => {
+    const { orgId } = job.data;
+    logger.info({ jobId: job.id, orgId }, "→ sync-meta-templates");
+    try {
+      await syncMetaTemplates(orgId);
+    } catch (err) {
+      reportError(err, { job: "sync-meta-templates", jobId: job.id, orgId, alert: "meta-templates-sync-failed" });
+      throw err;
+    }
+  });
+
+  await boss.schedule(JOB_NAMES.POLL_META_TEMPLATES, "*/15 * * * *");
+
+  await boss.work(JOB_NAMES.POLL_META_TEMPLATES, async (job) => {
+    logger.info({ jobId: job.id }, "→ poll-meta-templates");
+    try {
+      await withCronLock(CRON_LOCK.POLL_META_TEMPLATES, "poll-meta-templates", async () => {
+        await pollManagedMetaTemplates();
+      });
+    } catch (err) {
+      reportError(err, { job: "poll-meta-templates", jobId: job.id });
       throw err;
     }
   });

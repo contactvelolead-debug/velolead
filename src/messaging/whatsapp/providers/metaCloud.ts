@@ -19,8 +19,7 @@ import type {
   SendTextArgs,
   WhatsAppSendOutcome,
 } from "./types";
-
-const GRAPH_VERSION = "v19.0";
+import { GRAPH_VERSION } from "@/lib/metaGraphVersion";
 
 /** Parsed Meta Graph API error body. */
 export interface MetaApiError {

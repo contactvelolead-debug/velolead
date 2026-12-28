@@ -7,7 +7,8 @@
  * Register this URL in Meta for Developers → your app → WhatsApp → Configuration:
  *   Callback URL: https://velolead.onrender.com/api/replies/whatsapp
  *   Verify Token: META_VERIFY_TOKEN (same as leadgen webhook)
- *   Webhook fields: messages, smb_message_echoes (the second only on coexistence)
+ *   Webhook fields: messages, message_template_status_update, and
+ *                   smb_message_echoes (only on coexistence)
  *
  * Fast path (< 2 s): verify → identify sender → save Message → enqueue job → 200.
  * All slow work (Claude classification, relay send) happens in the worker.
@@ -19,6 +20,7 @@ import { handleInboundMessage } from "@/core/leads/handleInboundMessage";
 import { handleOwnerEcho } from "@/core/leads/handleOwnerEcho";
 import { recordMetaDeliveryFailures } from "@/core/leads/recordDeliveryFailure";
 import { inboundContent, metaMessageText } from "@/sources/whatsapp/inboundContent";
+import { requestTemplateRefreshForWaba } from "@/core/org/metaTemplateSync";
 import { rateLimit, clientIp } from "@/lib/rateLimit";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
@@ -153,6 +155,19 @@ export async function POST(req: NextRequest) {
             messageType:       echo.data.type ?? "message",
             providerMessageId: echo.data.id,
           });
+        }
+        continue;
+      }
+
+      // ── A template's approval status changed ──────────────────────────────
+      // Only a trigger: the job re-reads the account with the org's own token, so
+      // nothing in this payload is trusted. A failure here must not cost the real
+      // messages in this delivery, and the poll catches anything missed.
+      if (change.field === "message_template_status_update") {
+        try {
+          await requestTemplateRefreshForWaba(entry.id);
+        } catch (err) {
+          reportError(err, { route: "replies/whatsapp", wabaId: entry.id, impact: "A template status update waits for the next poll." });
         }
         continue;
       }
